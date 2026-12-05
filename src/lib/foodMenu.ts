@@ -13,6 +13,7 @@ export type FoodProduct = {
   description: string;
   imageUrl: string;
   tag: string | null;
+  isVeg: boolean;
   variants: FoodVariant[];
   isAvailable: boolean;
   sortOrder: number;

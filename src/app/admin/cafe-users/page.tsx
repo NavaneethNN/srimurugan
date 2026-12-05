@@ -56,7 +56,9 @@ export default function CafeUsersPage() {
     }
   }, []);
 
+  // Load data on mount.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadUsers();
   }, [loadUsers]);
 
@@ -291,23 +293,23 @@ export default function CafeUsersPage() {
   const activeCount = users.filter((u) => u.isActive).length;
 
   return (
-    <main className="min-h-screen bg-[#080808] text-[#f4efe8]">
-      <AdminNav title="Staff & POS Access" />
+    <main className="min-h-screen bg-[#eef1f5] text-[#1a2433] lg:pl-60">
+      <AdminNav title="Staff & POS Users" />
 
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         {/* Top Header */}
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
+              <h1 className="text-xl font-semibold text-[#1a2433] sm:text-2xl">
                 Staff &amp; POS Access
               </h1>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#c9993a]/40 bg-[#c9993a]/10 px-3 py-1 text-xs font-semibold text-[#e8be6a]">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1f5fbf]/40 bg-[#1f5fbf]/10 px-3 py-1 text-xs font-semibold text-[#1f5fbf]">
+                <span className="h-2 w-2 rounded-full bg-emerald-600" />
                 {activeCount} Active POS Staff
               </span>
             </div>
-            <p className="mt-0.5 font-dancing text-lg text-[#c9993a]">
+            <p className="mt-0.5 text-sm text-[#64748b]">
               Counter staff credentials and POS register authorizations
             </p>
           </div>
@@ -316,14 +318,14 @@ export default function CafeUsersPage() {
         {/* Global Message Banner */}
         {message && (
           <div
-            className={`mb-6 flex items-start gap-3 rounded-2xl border p-4 text-xs font-semibold ${
+            className={`mb-6 flex items-start gap-3 rounded-lg border p-4 text-xs font-semibold ${
               message.type === "error"
-                ? "border-rose-500/40 bg-rose-950/40 text-rose-200"
-                : "border-emerald-500/40 bg-emerald-950/40 text-emerald-200"
+                ? "border-rose-500/40 bg-rose-50 text-rose-700"
+                : "border-emerald-500/40 bg-emerald-50 text-emerald-700"
             }`}
           >
             <svg
-              className={`mt-0.5 h-4 w-4 shrink-0 ${message.type === "error" ? "text-rose-400" : "text-emerald-400"}`}
+              className={`mt-0.5 h-4 w-4 shrink-0 ${message.type === "error" ? "text-rose-700" : "text-emerald-700"}`}
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -358,30 +360,30 @@ export default function CafeUsersPage() {
         )}
 
         {loading ? (
-          <div className="flex min-h-[360px] flex-col items-center justify-center rounded-3xl border border-[#222018] bg-[#111010]/50 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#c9993a]/30 bg-[#c9993a]/10 text-[#e8be6a]">
+          <div className="flex min-h-[360px] flex-col items-center justify-center rounded-lg border border-[#dde3ea] bg-white text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-[#1f5fbf]/30 bg-[#1f5fbf]/10 text-[#1f5fbf]">
               <svg className="h-6 w-6 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
               </svg>
             </div>
-            <p className="mt-4 text-sm font-semibold text-white">Loading staff members...</p>
+            <p className="mt-4 text-sm font-semibold text-[#1a2433]">Loading staff members...</p>
           </div>
         ) : (
           <div className="grid gap-8 lg:grid-cols-[380px_1fr]">
             {/* Form Box */}
-            <div className="h-fit rounded-3xl border border-[#222018] bg-gradient-to-b from-[#111010] to-[#0c0a08] p-5 sm:p-6 shadow-2xl">
+            <div className="h-fit rounded-lg border border-[#dde3ea] bg-white p-5 sm:p-6 shadow-sm">
               <div className="mb-5">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-bold text-white">
+                  <h2 className="text-lg font-bold text-[#1a2433]">
                     {editingId ? "Edit Staff Account" : "Add New Staff Member"}
                   </h2>
                   {editingId && (
-                    <span className="rounded-full bg-[#c9993a]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#e8be6a] border border-[#c9993a]/30">
+                    <span className="rounded-full bg-[#1f5fbf]/15 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-[#1f5fbf] border border-[#1f5fbf]/30">
                       Editing #{editingId}
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-[#b8b2aa] mt-0.5">
+                <p className="text-xs text-[#4a5568] mt-0.5">
                   {editingId
                     ? "Update staff name or enter a new PIN below"
                     : "Create a counter POS login with name and secure numeric PIN"}
@@ -390,8 +392,8 @@ export default function CafeUsersPage() {
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#b8b2aa]">
-                    Full Name <span className="text-[#e8be6a]">*</span>
+                  <label className="block text-sm font-medium text-[#1a2433]">
+                    Full Name <span className="text-[#1f5fbf]">*</span>
                   </label>
                   <input
                     type="text"
@@ -400,17 +402,17 @@ export default function CafeUsersPage() {
                     placeholder="e.g. Ramesh K."
                     maxLength={120}
                     required
-                    className="mt-1.5 w-full rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 py-2.5 text-xs text-[#f4efe8] placeholder-[#b8b2aa]/50 outline-none transition focus:border-[#c9993a]"
+                    className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
                   />
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#b8b2aa]">
-                      {editingId ? "New POS PIN" : "POS Login PIN"} {!editingId && <span className="text-[#e8be6a]">*</span>}
+                    <label className="block text-sm font-medium text-[#1a2433]">
+                      {editingId ? "New POS PIN" : "POS Login PIN"} {!editingId && <span className="text-[#1f5fbf]">*</span>}
                     </label>
                     {formPin.length > 0 && (
-                      <span className="text-[10px] font-mono text-[#c9993a]">
+                      <span className="text-xs font-mono text-[#1f5fbf]">
                         {formPin.length}/6 digits
                       </span>
                     )}
@@ -424,12 +426,12 @@ export default function CafeUsersPage() {
                       onChange={(e) => setFormPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                       placeholder={editingId ? "Leave blank to keep existing PIN" : "4 or 6-digit numeric PIN"}
                       required={!editingId}
-                      className="w-full rounded-xl border border-[#2c2820] bg-[#161410] pl-3.5 pr-10 py-2.5 font-mono text-xs text-[#f4efe8] placeholder-[#b8b2aa]/40 outline-none transition focus:border-[#c9993a]"
+                      className="w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] pl-3.5 pr-10 py-2.5 font-mono text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowFormPin((prev) => !prev)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#b8b2aa] hover:text-[#f4efe8] transition"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#4a5568] hover:text-[#1a2433] transition"
                       aria-label={showFormPin ? "Hide PIN" : "Show PIN"}
                     >
                       {showFormPin ? (
@@ -446,7 +448,7 @@ export default function CafeUsersPage() {
                     </button>
                   </div>
 
-                  <p className="mt-1 text-[11px] text-[#b8b2aa]">
+                  <p className="mt-1 text-xs text-[#4a5568]">
                     {editingId
                       ? "Only fill this if you want to replace the current PIN with a new 4 to 6-digit PIN."
                       : "4 to 6 numeric digits used by staff to sign into the POS register."}
@@ -457,7 +459,7 @@ export default function CafeUsersPage() {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="flex-1 rounded-xl bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#080808] shadow-md shadow-[#c9993a]/20 transition hover:brightness-110 active:scale-95 disabled:opacity-50"
+                    className="flex-1 rounded-md bg-[#1f5fbf] hover:bg-[#174a96] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
                   >
                     {saving ? "Saving..." : editingId ? "Update Staff" : "Add Staff Member"}
                   </button>
@@ -465,7 +467,7 @@ export default function CafeUsersPage() {
                     <button
                       type="button"
                       onClick={handleCancelEdit}
-                      className="rounded-xl border border-[#2c2820] bg-[#161410] px-4 py-2.5 text-xs font-semibold text-[#b8b2aa] transition hover:bg-[#222018] hover:text-white"
+                      className="rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-4 py-2.5 text-xs font-semibold text-[#4a5568] transition hover:bg-[#e8edf3] hover:text-[#1a2433]"
                     >
                       Cancel
                     </button>
@@ -474,8 +476,8 @@ export default function CafeUsersPage() {
               </form>
 
               {/* POS Access Guidelines */}
-              <div className="mt-6 rounded-2xl border border-[#c9993a]/30 bg-[#c9993a]/10 p-4">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#e8be6a]">
+              <div className="mt-6 rounded-lg border border-[#1f5fbf]/30 bg-[#1f5fbf]/10 p-4">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#1f5fbf]">
                   <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <circle cx="12" cy="12" r="10" />
                     <line x1="12" y1="16" x2="12" y2="12" />
@@ -483,25 +485,25 @@ export default function CafeUsersPage() {
                   </svg>
                   <span>POS Access Guide</span>
                 </div>
-                <ul className="mt-2.5 space-y-1.5 text-[11px] text-[#f4efe8]">
+                <ul className="mt-2.5 space-y-1.5 text-xs text-[#1a2433]">
                   <li className="flex items-start gap-1.5">
-                    <span className="text-[#e8be6a]">•</span>
-                    <span>Staff sign into the register at <code className="rounded bg-[#080808] px-1 py-0.5 text-[#e8be6a]">/cafe/login</code></span>
+                    <span className="text-[#1f5fbf]">•</span>
+                    <span>Staff sign into the register at <code className="rounded bg-[#eef1f5] px-1 py-0.5 text-[#1f5fbf]">/cafe/login</code></span>
                   </li>
                   <li className="flex items-start gap-1.5">
-                    <span className="text-[#e8be6a]">•</span>
+                    <span className="text-[#1f5fbf]">•</span>
                     <span>Each staff member must have a unique numeric PIN (4-6 digits)</span>
                   </li>
                   <li className="flex items-start gap-1.5">
-                    <span className="text-[#e8be6a]">•</span>
+                    <span className="text-[#1f5fbf]">•</span>
                     <span>All PINs are securely salted and hashed in the database</span>
                   </li>
                   <li className="flex items-start gap-1.5">
-                    <span className="text-[#e8be6a]">•</span>
+                    <span className="text-[#1f5fbf]">•</span>
                     <span>Use &ldquo;Change PIN&rdquo; on any staff card to set or reset credentials</span>
                   </li>
                   <li className="flex items-start gap-1.5">
-                    <span className="text-[#e8be6a]">•</span>
+                    <span className="text-[#1f5fbf]">•</span>
                     <span>Staff members cannot change their own PIN — only administrators can manage credentials</span>
                   </li>
                 </ul>
@@ -511,12 +513,12 @@ export default function CafeUsersPage() {
             {/* Staff List Grid */}
             <div>
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-base font-bold text-white">Staff Roster ({users.length})</h2>
+                <h2 className="text-base font-bold text-[#1a2433]">Staff Roster ({users.length})</h2>
               </div>
 
               {users.length === 0 ? (
-                <div className="flex min-h-[250px] flex-col items-center justify-center rounded-3xl border border-dashed border-[#222018] bg-[#111010]/30 p-8 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#2c2820] bg-[#161410] text-[#c9993a]">
+                <div className="flex min-h-[250px] flex-col items-center justify-center rounded-lg border border-dashed border-[#dde3ea] bg-white p-8 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-[#c9d2de] bg-[#f7f9fc] text-[#1f5fbf]">
                     <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
                       <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
                       <circle cx="9" cy="7" r="4" />
@@ -524,8 +526,8 @@ export default function CafeUsersPage() {
                       <path d="M16 3.13a4 4 0 0 1 0 7.75" />
                     </svg>
                   </div>
-                  <h3 className="mt-3 text-sm font-bold text-white">No staff members enrolled</h3>
-                  <p className="mt-1 text-xs text-[#b8b2aa]">Use the form to create counter POS accounts for your team</p>
+                  <h3 className="mt-3 text-sm font-bold text-[#1a2433]">No staff members enrolled</h3>
+                  <p className="mt-1 text-xs text-[#4a5568]">Use the form to create counter POS accounts for your team</p>
                 </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -540,47 +542,47 @@ export default function CafeUsersPage() {
                     return (
                       <div
                         key={user.id}
-                        className="group flex flex-col justify-between rounded-2xl border border-[#222018] bg-gradient-to-b from-[#111010] to-[#0c0a08] p-4 shadow-md transition hover:border-[#c9993a]/50"
+                        className="group flex flex-col justify-between rounded-lg border border-[#dde3ea] bg-white p-4 shadow-sm transition hover:border-[#1f5fbf]/50"
                       >
                         <div>
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-3">
-                              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#c9993a]/40 bg-[#c9993a]/15 font-bold text-[#e8be6a]">
+                              <div className="flex h-10 w-10 items-center justify-center rounded-md border border-[#1f5fbf]/40 bg-[#1f5fbf]/15 font-bold text-[#1f5fbf]">
                                 {initials}
                               </div>
                               <div>
-                                <h3 className="text-sm font-bold text-white">{user.name}</h3>
-                                <p className="text-[11px] text-[#b8b2aa]">POS Staff • #{user.id}</p>
+                                <h3 className="text-sm font-bold text-[#1a2433]">{user.name}</h3>
+                                <p className="text-xs text-[#4a5568]">POS Staff • #{user.id}</p>
                               </div>
                             </div>
 
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                              className={`rounded-full px-2 py-0.5 text-sm font-semibold ${
                                 user.isActive
-                                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
-                                  : "bg-rose-500/15 text-rose-300 border border-rose-500/40"
+                                  ? "bg-emerald-500/15 text-emerald-700 border border-emerald-500/40"
+                                  : "bg-rose-500/15 text-rose-700 border border-rose-500/40"
                               }`}
                             >
                               {user.isActive ? "Active" : "Disabled"}
                             </span>
                           </div>
 
-                          <div className="mt-3 space-y-1.5 rounded-xl border border-[#222018] bg-[#161410] p-2.5 text-xs">
-                            <div className="flex items-center justify-between text-[#b8b2aa]">
+                          <div className="mt-3 space-y-1.5 rounded-md border border-[#dde3ea] bg-[#f7f9fc] p-2.5 text-xs">
+                            <div className="flex items-center justify-between text-[#4a5568]">
                               <span className="flex items-center gap-1.5">
-                                <svg className="h-3.5 w-3.5 text-[#c9993a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <svg className="h-3.5 w-3.5 text-[#1f5fbf]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                   <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
                                   <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                                 </svg>
                                 <span>PIN Status:</span>
                               </span>
-                              <span className="font-mono text-emerald-400 font-semibold">Active (Encrypted)</span>
+                              <span className="font-mono text-emerald-700 font-semibold">Active (Encrypted)</span>
                             </div>
 
                             {user.updatedAt && (
-                              <div className="flex items-center justify-between text-[#b8b2aa]">
+                              <div className="flex items-center justify-between text-[#4a5568]">
                                 <span>Last Updated:</span>
-                                <span className="text-[#f4efe8]">
+                                <span className="text-[#1a2433]">
                                   {new Date(user.updatedAt).toLocaleDateString("en-IN", {
                                     day: "numeric",
                                     month: "short",
@@ -592,9 +594,9 @@ export default function CafeUsersPage() {
                             )}
 
                             {user.lastLoginAt ? (
-                              <div className="flex items-center justify-between text-[#b8b2aa]">
+                              <div className="flex items-center justify-between text-[#4a5568]">
                                 <span>Last Sign In:</span>
-                                <span className="text-[#e8be6a]">
+                                <span className="text-[#1f5fbf]">
                                   {new Date(user.lastLoginAt).toLocaleString("en-IN", {
                                     day: "numeric",
                                     month: "short",
@@ -604,21 +606,21 @@ export default function CafeUsersPage() {
                                 </span>
                               </div>
                             ) : (
-                              <div className="flex items-center justify-between text-[#b8b2aa]">
+                              <div className="flex items-center justify-between text-[#4a5568]">
                                 <span>Last Sign In:</span>
-                                <span className="text-[#b8b2aa]/70">No sign-ins yet</span>
+                                <span className="text-[#64748b]">No sign-ins yet</span>
                               </div>
                             )}
                           </div>
                         </div>
 
                         {/* Action Toolbar */}
-                        <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#222018] pt-3">
+                        <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#dde3ea] pt-3">
                           {/* Change PIN Dedicated Button */}
                           <button
                             type="button"
                             onClick={() => handleOpenPinModal(user)}
-                            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#c9993a]/40 bg-[#c9993a]/15 px-3 py-1.5 text-xs font-bold text-[#e8be6a] transition hover:bg-[#c9993a]/25 hover:border-[#c9993a]"
+                            className="flex items-center justify-center gap-1.5 rounded-md border border-[#1f5fbf]/40 bg-[#1f5fbf]/15 px-3 py-1.5 text-xs font-bold text-[#1f5fbf] transition hover:bg-[#1f5fbf]/25 hover:border-[#1f5fbf]"
                           >
                             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <path d="M21 2l-2 2m-1.5 1.5L16 7l-1.5-1.5L13 7l-1.5-1.5L10 7 8.5 5.5 7 7l-5 5v5h5l7-7" />
@@ -631,9 +633,9 @@ export default function CafeUsersPage() {
                           <button
                             type="button"
                             onClick={() => handleEdit(user)}
-                            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-1.5 text-xs font-semibold text-[#f4efe8] transition hover:border-[#c9993a]/50 hover:text-white"
+                            className="flex items-center justify-center gap-1.5 rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-1.5 text-xs font-semibold text-[#1a2433] transition hover:border-[#1f5fbf]/50 hover:text-[#1a2433]"
                           >
-                            <svg className="h-3.5 w-3.5 text-[#b8b2aa]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <svg className="h-3.5 w-3.5 text-[#4a5568]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <path d="M12 20h9" />
                               <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
                             </svg>
@@ -644,10 +646,10 @@ export default function CafeUsersPage() {
                           <button
                             type="button"
                             onClick={() => void handleToggleActive(user)}
-                            className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                            className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${
                               user.isActive
-                                ? "border-[#2c2820] bg-[#161410] text-[#b8b2aa] hover:border-amber-500/40 hover:text-amber-300"
-                                : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                                ? "border-[#c9d2de] bg-[#f7f9fc] text-[#4a5568] hover:border-amber-500/40 hover:text-amber-700"
+                                : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20"
                             }`}
                           >
                             {user.isActive ? "Deactivate" : "Activate"}
@@ -657,7 +659,7 @@ export default function CafeUsersPage() {
                           <button
                             type="button"
                             onClick={() => void handleDelete(user)}
-                            className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
+                            className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20"
                           >
                             Delete
                           </button>
@@ -675,24 +677,24 @@ export default function CafeUsersPage() {
       {/* Dedicated Change PIN Modal */}
       {pinModalUser && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 "
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-3xl border border-[#2c2820] bg-gradient-to-b from-[#141210] to-[#0a0908] p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-3 border-b border-[#222018] pb-4">
+          <div className="w-full max-w-md rounded-lg border border-[#c9d2de] bg-white p-6 shadow-sm">
+            <div className="flex items-start justify-between gap-3 border-b border-[#dde3ea] pb-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#c9993a]/40 bg-[#c9993a]/15 text-[#e8be6a]">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-md border border-[#1f5fbf]/40 bg-[#1f5fbf]/15 text-[#1f5fbf]">
                     <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
                       <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                     </svg>
                   </div>
-                  <h3 className="text-base font-bold text-white">Change Staff PIN</h3>
+                  <h3 className="text-base font-bold text-[#1a2433]">Change Staff PIN</h3>
                 </div>
-                <p className="mt-1 text-xs text-[#b8b2aa]">
-                  Set a new 4 or 6-digit numeric login PIN for <strong className="text-white">{pinModalUser.name}</strong>
+                <p className="mt-1 text-xs text-[#4a5568]">
+                  Set a new 4 or 6-digit numeric login PIN for <strong className="text-[#1a2433]">{pinModalUser.name}</strong>
                 </p>
               </div>
 
@@ -700,7 +702,7 @@ export default function CafeUsersPage() {
                 type="button"
                 onClick={handleClosePinModal}
                 disabled={modalSaving}
-                className="rounded-lg p-1.5 text-[#b8b2aa] hover:bg-[#222018] hover:text-white transition disabled:opacity-50"
+                className="rounded-lg p-1.5 text-[#4a5568] hover:bg-[#e8edf3] hover:text-[#1a2433] transition disabled:opacity-50"
                 aria-label="Close dialog"
               >
                 <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -713,9 +715,9 @@ export default function CafeUsersPage() {
             {modalError && (
               <div
                 role="alert"
-                className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-xs font-semibold text-rose-200"
+                className="mt-4 flex items-start gap-2.5 rounded-md border border-rose-500/40 bg-rose-50 p-3 text-xs font-semibold text-rose-700"
               >
-                <svg className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <circle cx="12" cy="12" r="10" />
                   <line x1="12" y1="8" x2="12" y2="12" />
                   <line x1="12" y1="16" x2="12.01" y2="16" />
@@ -727,11 +729,11 @@ export default function CafeUsersPage() {
             <form onSubmit={handleSavePinModal} className="mt-5 space-y-4">
               <div>
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#b8b2aa]">
-                    New Numeric PIN <span className="text-[#e8be6a]">*</span>
+                  <label className="block text-sm font-medium text-[#1a2433]">
+                    New Numeric PIN <span className="text-[#1f5fbf]">*</span>
                   </label>
                   {modalNewPin.length > 0 && (
-                    <span className={`text-[10px] font-mono ${modalNewPin.length === 4 || modalNewPin.length === 6 ? "text-emerald-400" : "text-amber-400"}`}>
+                    <span className={`text-xs font-mono ${modalNewPin.length === 4 || modalNewPin.length === 6 ? "text-emerald-700" : "text-amber-700"}`}>
                       {modalNewPin.length} digits {modalNewPin.length === 4 || modalNewPin.length === 6 ? "(Valid)" : "(4 or 6 digits)"}
                     </span>
                   )}
@@ -746,12 +748,12 @@ export default function CafeUsersPage() {
                     onChange={(e) => setModalNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     placeholder="Enter 4 or 6 digits"
                     required
-                    className="w-full rounded-xl border border-[#2c2820] bg-[#161410] pl-3.5 pr-10 py-2.5 font-mono text-sm text-[#f4efe8] placeholder-[#b8b2aa]/40 outline-none transition focus:border-[#c9993a]"
+                    className="w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] pl-3.5 pr-10 py-2.5 font-mono text-sm text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
                   />
                   <button
                     type="button"
                     onClick={() => setModalShowPin((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#b8b2aa] hover:text-[#f4efe8] transition"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#4a5568] hover:text-[#1a2433] transition"
                     aria-label={modalShowPin ? "Hide PIN" : "Show PIN"}
                   >
                     {modalShowPin ? (
@@ -771,13 +773,13 @@ export default function CafeUsersPage() {
 
               <div>
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#b8b2aa]">
-                    Confirm New PIN <span className="text-[#e8be6a]">*</span>
+                  <label className="block text-sm font-medium text-[#1a2433]">
+                    Confirm New PIN <span className="text-[#1f5fbf]">*</span>
                   </label>
                   {modalConfirmPin.length > 0 && (
                     <span
-                      className={`text-[10px] font-semibold ${
-                        modalNewPin === modalConfirmPin ? "text-emerald-400" : "text-rose-400"
+                      className={`text-xs font-semibold ${
+                        modalNewPin === modalConfirmPin ? "text-emerald-700" : "text-rose-700"
                       }`}
                     >
                       {modalNewPin === modalConfirmPin ? "PINs match" : "Does not match"}
@@ -792,7 +794,7 @@ export default function CafeUsersPage() {
                   onChange={(e) => setModalConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                   placeholder="Re-enter new PIN"
                   required
-                  className="mt-1.5 w-full rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 py-2.5 font-mono text-sm text-[#f4efe8] placeholder-[#b8b2aa]/40 outline-none transition focus:border-[#c9993a]"
+                  className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 font-mono text-sm text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
                 />
               </div>
 
@@ -805,7 +807,7 @@ export default function CafeUsersPage() {
                     (modalConfirmPin.length !== 4 && modalConfirmPin.length !== 6) ||
                     modalNewPin !== modalConfirmPin
                   }
-                  className="flex-1 rounded-xl bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#080808] shadow-md shadow-[#c9993a]/20 transition hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex-1 rounded-md bg-[#1f5fbf] hover:bg-[#174a96] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {modalSaving ? "Saving PIN..." : "Update PIN Now"}
                 </button>
@@ -813,7 +815,7 @@ export default function CafeUsersPage() {
                   type="button"
                   onClick={handleClosePinModal}
                   disabled={modalSaving}
-                  className="rounded-xl border border-[#2c2820] bg-[#161410] px-4 py-2.5 text-xs font-semibold text-[#b8b2aa] transition hover:bg-[#222018] hover:text-white disabled:opacity-50"
+                  className="rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-4 py-2.5 text-xs font-semibold text-[#4a5568] transition hover:bg-[#e8edf3] hover:text-[#1a2433] disabled:opacity-50"
                 >
                   Cancel
                 </button>

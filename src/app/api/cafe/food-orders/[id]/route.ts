@@ -41,6 +41,10 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     return NextResponse.json({ error: "Invalid order or status." }, { status: 400 });
   }
 
+  if (body.status === "cancelled") {
+    return NextResponse.json({ error: "Cafe staff cannot cancel orders. Please contact an admin." }, { status: 403 });
+  }
+
   try {
     const result = await updateOrderStatus({
       orderId,

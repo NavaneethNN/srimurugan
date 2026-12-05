@@ -13,6 +13,7 @@ type ProductDraft = {
   description: string;
   imageUrl: string;
   tag: string;
+  isVeg: boolean;
   isAvailable: boolean;
   sortOrder: number;
   variants: VariantDraft[];
@@ -25,6 +26,7 @@ function newProduct(categoryId = 0): ProductDraft {
     description: "",
     imageUrl: "",
     tag: "",
+    isVeg: true,
     isAvailable: true,
     sortOrder: 0,
     variants: [{ name: "Regular", price: "" }],
@@ -81,7 +83,9 @@ export default function CafeMenuPage() {
     }
   }, []);
 
+  // Load data on mount.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
   }, [refresh]);
 
@@ -288,6 +292,7 @@ export default function CafeMenuPage() {
       description: item.description || "",
       imageUrl: item.imageUrl || "",
       tag: item.tag || "",
+      isVeg: item.isVeg ?? true,
       isAvailable: item.isAvailable,
       sortOrder: item.sortOrder,
       variants: item.variants.map((v) => ({
@@ -318,30 +323,30 @@ export default function CafeMenuPage() {
   });
 
   return (
-    <main className="min-h-screen bg-[#080808] text-[#f4efe8]">
-      <AdminNav title="Menu & Catalog" />
+    <main className="min-h-screen bg-[#eef1f5] text-[#1a2433] lg:pl-60">
+      <AdminNav title="Menu & Products" />
 
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         {/* Top Header */}
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
+            <h1 className="text-xl font-semibold text-[#1a2433] sm:text-2xl">
               Cafe Menu Catalog
             </h1>
-            <p className="mt-0.5 font-dancing text-lg text-[#c9993a]">
+            <p className="mt-0.5 text-sm text-[#64748b]">
               Concessions catalog, multi-tier pricing, and category hierarchies
             </p>
           </div>
 
           {/* Action Tabs */}
-          <div className="flex w-full sm:w-auto items-center gap-2 rounded-2xl border border-[#222018] bg-[#111010] p-1.5 shadow-xl">
+          <div className="flex w-full sm:w-auto items-center gap-2 rounded-lg border border-[#dde3ea] bg-white p-1.5 shadow-sm">
             <button
               type="button"
               onClick={() => setActiveTab("products")}
-              className={`flex flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              className={`flex flex-1 sm:flex-none items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-bold transition ${
                 activeTab === "products"
-                  ? "bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] text-[#080808] shadow-md shadow-[#c9993a]/20"
-                  : "text-[#b8b2aa] hover:text-white"
+                  ? "bg-[#1f5fbf] hover:bg-[#174a96] text-white shadow-sm"
+                  : "text-[#4a5568] hover:text-[#1a2433]"
               }`}
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -355,10 +360,10 @@ export default function CafeMenuPage() {
             <button
               type="button"
               onClick={() => setActiveTab("categories")}
-              className={`flex flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              className={`flex flex-1 sm:flex-none items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-bold transition ${
                 activeTab === "categories"
-                  ? "bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] text-[#080808] shadow-md shadow-[#c9993a]/20"
-                  : "text-[#b8b2aa] hover:text-white"
+                  ? "bg-[#1f5fbf] hover:bg-[#174a96] text-white shadow-sm"
+                  : "text-[#4a5568] hover:text-[#1a2433]"
               }`}
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -375,14 +380,14 @@ export default function CafeMenuPage() {
         {/* Status Message */}
         {message && (
           <div
-            className={`mb-6 flex items-start gap-3 rounded-2xl border p-4 text-xs font-semibold ${
+            className={`mb-6 flex items-start gap-3 rounded-lg border p-4 text-xs font-semibold ${
               message.type === "error"
-                ? "border-rose-500/40 bg-rose-950/40 text-rose-200"
-                : "border-emerald-500/40 bg-emerald-950/40 text-emerald-200"
+                ? "border-rose-500/40 bg-rose-50 text-rose-700"
+                : "border-emerald-500/40 bg-emerald-50 text-emerald-700"
             }`}
           >
             <svg
-              className={`mt-0.5 h-4 w-4 shrink-0 ${message.type === "error" ? "text-rose-400" : "text-emerald-400"}`}
+              className={`mt-0.5 h-4 w-4 shrink-0 ${message.type === "error" ? "text-rose-700" : "text-emerald-700"}`}
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -412,28 +417,28 @@ export default function CafeMenuPage() {
         )}
 
         {loading ? (
-          <div className="flex min-h-[400px] flex-col items-center justify-center rounded-3xl border border-[#222018] bg-[#111010]/50 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#c9993a]/30 bg-[#c9993a]/10 text-[#e8be6a]">
+          <div className="flex min-h-[400px] flex-col items-center justify-center rounded-lg border border-[#dde3ea] bg-white text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-[#1f5fbf]/30 bg-[#1f5fbf]/10 text-[#1f5fbf]">
               <svg className="h-6 w-6 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
               </svg>
             </div>
-            <p className="mt-4 text-sm font-semibold text-white">Loading menu items & categories...</p>
+            <p className="mt-4 text-sm font-semibold text-[#1a2433]">Loading menu items & categories...</p>
           </div>
         ) : activeTab === "products" ? (
           /* Products Workspace */
           <div className="grid gap-8 lg:grid-cols-[420px_1fr]">
             {/* Left: Product Form */}
-            <div className="h-fit rounded-3xl border border-[#222018] bg-gradient-to-b from-[#111010] to-[#0c0a08] p-4 sm:p-6 shadow-2xl">
+            <div className="h-fit rounded-lg border border-[#dde3ea] bg-white p-4 sm:p-6 shadow-sm">
               <div className="mb-5 flex items-center justify-between">
                 <div>
-                  <h2 className="text-lg font-bold text-white">
+                  <h2 className="text-lg font-bold text-[#1a2433]">
                     {editingProductId ? "Edit Concession Item" : "Add Concession Item"}
                   </h2>
-                  <p className="text-xs text-[#b8b2aa]">Configure item details and variant pricing</p>
+                  <p className="text-xs text-[#4a5568]">Configure item details and variant pricing</p>
                 </div>
                 {editingProductId && (
-                  <span className="rounded-full border border-[#c9993a]/40 bg-[#c9993a]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#e8be6a]">
+                  <span className="rounded-full border border-[#1f5fbf]/40 bg-[#1f5fbf]/15 px-2.5 py-0.5 text-xs font-bold text-[#1f5fbf]">
                     Editing #{editingProductId}
                   </span>
                 )}
@@ -442,8 +447,8 @@ export default function CafeMenuPage() {
               <form onSubmit={saveProduct} className="space-y-4">
                 {/* Product Name */}
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#b8b2aa]">
-                    Item Name <span className="text-[#e8be6a]">*</span>
+                  <label className="block text-sm font-medium text-[#1a2433]">
+                    Item Name <span className="text-[#1f5fbf]">*</span>
                   </label>
                   <input
                     type="text"
@@ -451,7 +456,7 @@ export default function CafeMenuPage() {
                     maxLength={120}
                     value={product.name}
                     onChange={(e) => setProduct({ ...product, name: e.target.value })}
-                    className="mt-1.5 w-full rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 py-2.5 text-xs text-[#f4efe8] placeholder-[#b8b2aa]/50 outline-none transition focus:border-[#c9993a] focus:ring-1 focus:ring-[#c9993a]/40"
+                    className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf] focus:ring-1 focus:ring-[#1f5fbf]/40"
                     placeholder="e.g. Cheese Popcorn Tub"
                   />
                 </div>
@@ -459,14 +464,14 @@ export default function CafeMenuPage() {
                 {/* Category & Order */}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#b8b2aa]">
-                      Category <span className="text-[#e8be6a]">*</span>
+                    <label className="block text-sm font-medium text-[#1a2433]">
+                      Category <span className="text-[#1f5fbf]">*</span>
                     </label>
                     <select
                       required
                       value={product.categoryId || ""}
                       onChange={(e) => setProduct({ ...product, categoryId: Number(e.target.value) })}
-                      className="mt-1.5 w-full rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-2.5 text-xs text-[#f4efe8] outline-none transition focus:border-[#c9993a] focus:ring-1 focus:ring-[#c9993a]/40"
+                      className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-2.5 text-xs text-[#1a2433] outline-none transition focus:border-[#1f5fbf] focus:ring-1 focus:ring-[#1f5fbf]/40"
                     >
                       <option value="">Select Category</option>
                       {categories.map((cat) => (
@@ -478,7 +483,7 @@ export default function CafeMenuPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#b8b2aa]">
+                    <label className="block text-sm font-medium text-[#1a2433]">
                       Sort Order
                     </label>
                     <input
@@ -487,14 +492,14 @@ export default function CafeMenuPage() {
                       max="10000"
                       value={product.sortOrder}
                       onChange={(e) => setProduct({ ...product, sortOrder: Number(e.target.value) })}
-                      className="mt-1.5 w-full rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-2.5 text-xs text-[#f4efe8] outline-none transition focus:border-[#c9993a]"
+                      className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-2.5 text-xs text-[#1a2433] outline-none transition focus:border-[#1f5fbf]"
                     />
                   </div>
                 </div>
 
                 {/* Description */}
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#b8b2aa]">
+                  <label className="block text-sm font-medium text-[#1a2433]">
                     Description
                   </label>
                   <textarea
@@ -502,18 +507,18 @@ export default function CafeMenuPage() {
                     rows={2}
                     value={product.description}
                     onChange={(e) => setProduct({ ...product, description: e.target.value })}
-                    className="mt-1.5 w-full rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 py-2.5 text-xs text-[#f4efe8] placeholder-[#b8b2aa]/50 outline-none transition focus:border-[#c9993a] focus:ring-1 focus:ring-[#c9993a]/40"
+                    className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf] focus:ring-1 focus:ring-[#1f5fbf]/40"
                     placeholder="Crispy gourmet popcorn seasoned with cheddar cheese..."
                   />
                 </div>
 
                 {/* Product Image Uploader */}
-                <div className="rounded-xl border border-[#222018] bg-[#161410]/70 p-3.5 space-y-3">
+                <div className="rounded-md border border-[#dde3ea] bg-[#f7f9fc] p-3.5 space-y-3">
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[#e8be6a]">
+                    <label className="block text-xs font-bold uppercase tracking-wide text-[#1f5fbf]">
                       Product Image
                     </label>
-                    <p className="mt-0.5 text-[11px] text-[#b8b2aa]">
+                    <p className="mt-0.5 text-xs text-[#4a5568]">
                       Upload a photo (PNG, JPG, WebP up to 10MB) or enter an image URL
                     </p>
                   </div>
@@ -532,22 +537,22 @@ export default function CafeMenuPage() {
                     onDragOver={onProductDragOver}
                     onDragLeave={onProductDragLeave}
                     onDrop={onProductDrop}
-                    className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center transition ${
+                    className={`flex flex-col items-center justify-center rounded-md border-2 border-dashed p-4 text-center transition ${
                       dragActiveProductImage
-                        ? "border-[#e8be6a] bg-[#c9993a]/10"
-                        : "border-[#2c2820] bg-[#161410] hover:border-[#c9993a]/50 hover:bg-[#161410]/90"
+                        ? "border-[#1f5fbf] bg-[#1f5fbf]/10"
+                        : "border-[#c9d2de] bg-[#f7f9fc] hover:border-[#1f5fbf]/50 hover:bg-[#f7f9fc]"
                     }`}
                   >
                     {uploadingProductImage ? (
                       <div className="flex flex-col items-center py-2">
-                        <svg className="h-6 w-6 animate-spin text-[#e8be6a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <svg className="h-6 w-6 animate-spin text-[#1f5fbf]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                           <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                         </svg>
-                        <span className="mt-2 text-xs font-semibold text-[#e8be6a]">Uploading menu image...</span>
+                        <span className="mt-2 text-xs font-semibold text-[#1f5fbf]">Uploading menu image...</span>
                       </div>
                     ) : (
                       <>
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#c9993a]/30 bg-[#c9993a]/10 text-[#e8be6a]">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-md border border-[#1f5fbf]/30 bg-[#1f5fbf]/10 text-[#1f5fbf]">
                           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                             <polyline points="17 8 12 3 7 8" />
@@ -558,7 +563,7 @@ export default function CafeMenuPage() {
                           <button
                             type="button"
                             onClick={() => fileInputProductRef.current?.click()}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#c9993a]/15 border border-[#c9993a]/30 px-3 py-1 text-xs font-bold text-[#e8be6a] transition hover:bg-[#c9993a]/25"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1f5fbf]/15 border border-[#1f5fbf]/30 px-3 py-1 text-xs font-bold text-[#1f5fbf] transition hover:bg-[#1f5fbf]/25"
                           >
                             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <circle cx="12" cy="12" r="10" />
@@ -567,7 +572,7 @@ export default function CafeMenuPage() {
                             </svg>
                             <span>Browse Image to Upload</span>
                           </button>
-                          <span className="block mt-1 text-[10px] text-[#b8b2aa]">
+                          <span className="block mt-1 text-xs text-[#4a5568]">
                             or drag and drop here (JPG, PNG, WebP up to 10MB)
                           </span>
                         </div>
@@ -577,9 +582,9 @@ export default function CafeMenuPage() {
 
                   {/* Preview if image URL exists */}
                   {product.imageUrl && (
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-[#222018] bg-[#080808] p-2.5">
+                    <div className="flex items-center justify-between gap-3 rounded-md border border-[#dde3ea] bg-[#eef1f5] p-2.5">
                       <div className="flex items-center gap-3 overflow-hidden">
-                        <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[#2c2820] bg-[#111010]">
+                        <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[#c9d2de] bg-white">
                           <Image
                             src={product.imageUrl}
                             alt="Menu Preview"
@@ -590,8 +595,8 @@ export default function CafeMenuPage() {
                           />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-semibold text-[#f4efe8] truncate">Selected Image</p>
-                          <p className="text-[10px] text-[#b8b2aa] truncate">{product.imageUrl}</p>
+                          <p className="text-xs font-semibold text-[#1a2433] truncate">Selected Image</p>
+                          <p className="text-xs text-[#4a5568] truncate">{product.imageUrl}</p>
                         </div>
                       </div>
 
@@ -599,14 +604,14 @@ export default function CafeMenuPage() {
                         <button
                           type="button"
                           onClick={() => fileInputProductRef.current?.click()}
-                          className="rounded-lg border border-[#2c2820] bg-[#161410] px-2.5 py-1 text-[11px] font-medium text-[#b8b2aa] hover:text-[#f4efe8] transition"
+                          className="rounded-lg border border-[#c9d2de] bg-[#f7f9fc] px-2.5 py-1 text-xs font-medium text-[#4a5568] hover:text-[#1a2433] transition"
                         >
                           Replace
                         </button>
                         <button
                           type="button"
                           onClick={() => setProduct((prev) => ({ ...prev, imageUrl: "" }))}
-                          className="rounded-lg border border-red-900/30 bg-red-950/20 px-2 py-1 text-[11px] font-medium text-red-400 hover:bg-red-900/40 transition"
+                          className="rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 transition"
                           title="Remove image"
                         >
                           <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -620,21 +625,21 @@ export default function CafeMenuPage() {
 
                   {/* Manual URL Input fallback */}
                   <div>
-                    <label className="block text-[11px] font-medium text-[#b8b2aa]">
+                    <label className="block text-xs font-medium text-[#4a5568]">
                       Or Direct Image URL / Path
                     </label>
                     <input
                       type="text"
                       value={product.imageUrl}
                       onChange={(e) => setProduct({ ...product, imageUrl: e.target.value })}
-                      className="mt-1 w-full rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 py-2 text-xs text-[#f4efe8] placeholder-[#b8b2aa]/50 outline-none transition focus:border-[#c9993a]"
+                      className="mt-1 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2 text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
                       placeholder="e.g. /food/popcorn.jpg or https://..."
                     />
                   </div>
                 </div>
 
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#b8b2aa]">
+                    <label className="block text-sm font-medium text-[#1a2433]">
                       Highlight Tag (Optional)
                     </label>
                     <input
@@ -642,33 +647,48 @@ export default function CafeMenuPage() {
                       maxLength={80}
                       value={product.tag}
                       onChange={(e) => setProduct({ ...product, tag: e.target.value })}
-                      className="mt-1.5 w-full rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 py-2.5 text-xs text-[#f4efe8] placeholder-[#b8b2aa]/50 outline-none transition focus:border-[#c9993a]"
+                      className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
                       placeholder="e.g. Best Seller, Veg, Must Try"
                     />
                   </div>
 
+                {/* Vegetarian / non-vegetarian */}
+                <fieldset className="rounded-md border border-[#dde3ea] bg-[#f7f9fc] p-3">
+                  <legend className="px-1 text-sm font-medium text-[#1a2433]">Food type</legend>
+                  <div className="flex gap-4 text-xs font-medium text-[#1a2433]">
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input type="radio" name="product-diet" checked={product.isVeg} onChange={() => setProduct({ ...product, isVeg: true })} className="accent-emerald-500" />
+                      <span className="h-3 w-3 rounded-sm border border-emerald-500 p-[2px]"><span className="block h-full w-full rounded-full bg-emerald-600" /></span> Vegetarian
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input type="radio" name="product-diet" checked={!product.isVeg} onChange={() => setProduct({ ...product, isVeg: false })} className="accent-red-500" />
+                      <span className="h-3 w-3 rounded-sm border border-red-500 p-[2px]"><span className="block h-full w-full rounded-full bg-red-500" /></span> Non-vegetarian
+                    </label>
+                  </div>
+                </fieldset>
+
                 {/* Available toggle */}
-                <div className="flex items-center gap-3 rounded-xl border border-[#222018] bg-[#161410]/70 p-3">
+                <div className="flex items-center gap-3 rounded-md border border-[#dde3ea] bg-[#f7f9fc] p-3">
                   <input
                     type="checkbox"
                     id="product-available"
                     checked={product.isAvailable}
                     onChange={(e) => setProduct({ ...product, isAvailable: e.target.checked })}
-                    className="h-4 w-4 rounded accent-[#c9993a]"
+                    className="h-4 w-4 rounded accent-[#1f5fbf]"
                   />
-                  <label htmlFor="product-available" className="cursor-pointer text-xs font-medium text-[#f4efe8]">
+                  <label htmlFor="product-available" className="cursor-pointer text-xs font-medium text-[#1a2433]">
                     Available for customers to order in cinema
                   </label>
                 </div>
 
                 {/* Variants & Pricing */}
-                <div className="border-t border-[#222018] pt-4">
+                <div className="border-t border-[#dde3ea] pt-4">
                   <div className="mb-3 flex items-center justify-between">
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-[#e8be6a]">
+                      <p className="text-xs font-bold uppercase tracking-wide text-[#1f5fbf]">
                         Size & Pricing Variants
                       </p>
-                      <p className="text-[11px] text-[#b8b2aa]">Each item needs at least 1 price option</p>
+                      <p className="text-xs text-[#4a5568]">Each item needs at least 1 price option</p>
                     </div>
                     <button
                       type="button"
@@ -678,7 +698,7 @@ export default function CafeMenuPage() {
                           variants: [...product.variants, { name: "", price: "" }],
                         })
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#c9993a]/40 bg-[#c9993a]/15 px-2.5 py-1 text-[11px] font-bold text-[#e8be6a] transition hover:bg-[#c9993a]/25"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#1f5fbf]/40 bg-[#1f5fbf]/15 px-2.5 py-1 text-xs font-bold text-[#1f5fbf] transition hover:bg-[#1f5fbf]/25"
                     >
                       <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                         <line x1="12" y1="5" x2="12" y2="19" />
@@ -698,10 +718,10 @@ export default function CafeMenuPage() {
                           value={variant.name}
                           onChange={(e) => updateVariant(index, "name", e.target.value)}
                           placeholder="e.g. Regular, Large"
-                          className="flex-1 rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-2 text-xs text-[#f4efe8] placeholder-[#b8b2aa]/50 outline-none transition focus:border-[#c9993a]"
+                          className="flex-1 rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-2 text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
                         />
                         <div className="relative w-28 shrink-0">
-                          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#b8b2aa]">
+                          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#4a5568]">
                             ₹
                           </span>
                           <input
@@ -711,7 +731,7 @@ export default function CafeMenuPage() {
                             value={variant.price}
                             onChange={(e) => updateVariant(index, "price", e.target.value)}
                             placeholder="120"
-                            className="w-full rounded-xl border border-[#2c2820] bg-[#161410] pl-7 pr-3 py-2 text-xs font-semibold text-[#f4efe8] placeholder-[#b8b2aa]/50 outline-none transition focus:border-[#c9993a]"
+                            className="w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] pl-7 pr-3 py-2 text-xs font-semibold text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
                           />
                         </div>
                         <button
@@ -723,7 +743,7 @@ export default function CafeMenuPage() {
                               variants: product.variants.filter((_, i) => i !== index),
                             })
                           }
-                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#2c2820] bg-[#111010] text-[#b8b2aa] transition hover:border-rose-500/50 hover:bg-rose-500/20 hover:text-rose-300 disabled:opacity-30"
+                          className="flex h-8 w-8 items-center justify-center rounded-md border border-[#c9d2de] bg-white text-[#4a5568] transition hover:border-rose-500/50 hover:bg-rose-500/20 hover:text-rose-700 disabled:opacity-30"
                           aria-label="Remove variant"
                         >
                           <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -741,7 +761,7 @@ export default function CafeMenuPage() {
                   <button
                     type="submit"
                     disabled={saving || uploadingProductImage || !categories.length}
-                    className="flex-1 rounded-xl bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#080808] shadow-md shadow-[#c9993a]/20 transition hover:brightness-110 active:scale-95 disabled:opacity-50"
+                    className="flex-1 rounded-md bg-[#1f5fbf] hover:bg-[#174a96] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
                   >
                     {saving ? "Saving..." : editingProductId ? "Update Product" : "Save Product"}
                   </button>
@@ -749,7 +769,7 @@ export default function CafeMenuPage() {
                     <button
                       type="button"
                       onClick={resetProduct}
-                      className="rounded-xl border border-[#2c2820] bg-[#161410] px-4 py-2.5 text-xs font-semibold text-[#b8b2aa] transition hover:bg-[#222018] hover:text-white"
+                      className="rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-4 py-2.5 text-xs font-semibold text-[#4a5568] transition hover:bg-[#e8edf3] hover:text-[#1a2433]"
                     >
                       Cancel
                     </button>
@@ -761,16 +781,16 @@ export default function CafeMenuPage() {
             {/* Right: Products Grid */}
             <div className="space-y-4">
               {/* Product Filters Toolbar */}
-              <div className="flex flex-col gap-3 rounded-2xl border border-[#222018] bg-[#111010]/80 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-3 rounded-lg border border-[#dde3ea] bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
                 {/* Category Pills */}
                 <div className="no-scrollbar touch-scroll-x flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
                   <button
                     type="button"
                     onClick={() => setSelectedCategoryFilter("all")}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${
                       selectedCategoryFilter === "all"
-                        ? "bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] text-[#080808]"
-                        : "border border-[#2c2820] bg-[#161410] text-[#b8b2aa] hover:text-white"
+                        ? "bg-[#1f5fbf] hover:bg-[#174a96] text-white"
+                        : "border border-[#c9d2de] bg-[#f7f9fc] text-[#4a5568] hover:text-[#1a2433]"
                     }`}
                   >
                     All ({products.length})
@@ -782,10 +802,10 @@ export default function CafeMenuPage() {
                         key={cat.id}
                         type="button"
                         onClick={() => setSelectedCategoryFilter(cat.id)}
-                        className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                        className={`shrink-0 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
                           selectedCategoryFilter === cat.id
-                            ? "bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] text-[#080808] font-bold"
-                            : "border border-[#2c2820] bg-[#161410] text-[#b8b2aa] hover:text-white"
+                            ? "bg-[#1f5fbf] hover:bg-[#174a96] text-white font-bold"
+                            : "border border-[#c9d2de] bg-[#f7f9fc] text-[#4a5568] hover:text-[#1a2433]"
                         }`}
                       >
                         {cat.name} ({count})
@@ -797,7 +817,7 @@ export default function CafeMenuPage() {
                 {/* Product Search */}
                 <div className="relative shrink-0 sm:w-60">
                   <svg
-                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#c9993a]"
+                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#1f5fbf]"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -811,15 +831,15 @@ export default function CafeMenuPage() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search menu..."
-                    className="h-9 w-full rounded-xl border border-[#2c2820] bg-[#161410] pl-9 pr-3 text-xs text-[#f4efe8] placeholder-[#b8b2aa]/50 outline-none transition focus:border-[#c9993a]"
+                    className="h-9 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] pl-9 pr-3 text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
                   />
                 </div>
               </div>
 
               {/* Items Card List */}
               {filteredProducts.length === 0 ? (
-                <div className="flex min-h-[300px] flex-col items-center justify-center rounded-3xl border border-dashed border-[#222018] bg-[#111010]/30 p-8 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#2c2820] bg-[#161410] text-[#c9993a]">
+                <div className="flex min-h-[300px] flex-col items-center justify-center rounded-lg border border-dashed border-[#dde3ea] bg-white p-8 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-[#c9d2de] bg-[#f7f9fc] text-[#1f5fbf]">
                     <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
                       <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2" />
                       <path d="M15 2v19" />
@@ -827,8 +847,8 @@ export default function CafeMenuPage() {
                       <path d="M9 2v19" />
                     </svg>
                   </div>
-                  <h3 className="mt-3 text-sm font-bold text-white">No products found</h3>
-                  <p className="mt-1 text-xs text-[#b8b2aa]">
+                  <h3 className="mt-3 text-sm font-bold text-[#1a2433]">No products found</h3>
+                  <p className="mt-1 text-xs text-[#4a5568]">
                     {searchQuery ? `No menu items match "${searchQuery}"` : "Add your first menu item using the form on the left"}
                   </p>
                 </div>
@@ -839,30 +859,30 @@ export default function CafeMenuPage() {
                     return (
                       <div
                         key={item.id}
-                        className="group flex flex-col justify-between rounded-2xl border border-[#222018] bg-gradient-to-b from-[#111010] to-[#0c0a08] p-4 shadow-md transition hover:border-[#c9993a]/50"
+                        className="group flex flex-col justify-between rounded-lg border border-[#dde3ea] bg-white p-4 shadow-sm transition hover:border-[#1f5fbf]/50"
                       >
                         <div>
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex-1">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <h3 className="text-sm font-bold text-white">{item.name}</h3>
+                                <h3 className="text-sm font-bold text-[#1a2433]">{item.name}</h3>
                                 {item.tag && (
-                                  <span className="rounded-md border border-[#c9993a]/40 bg-[#c9993a]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#e8be6a]">
+                                  <span className="rounded-md border border-[#1f5fbf]/40 bg-[#1f5fbf]/15 px-1.5 py-0.5 text-xs font-bold text-[#1f5fbf]">
                                     {item.tag}
                                   </span>
                                 )}
                               </div>
-                              <p className="mt-0.5 text-[11px] font-semibold text-[#b8b2aa]">{catName}</p>
+                              <p className="mt-0.5 text-xs font-semibold text-[#4a5568]">{catName}</p>
                               {item.description && (
-                                <p className="mt-1.5 line-clamp-2 text-xs text-[#b8b2aa]">{item.description}</p>
+                                <p className="mt-1.5 line-clamp-2 text-xs text-[#4a5568]">{item.description}</p>
                               )}
                             </div>
 
                             <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-sm font-semibold ${
                                 item.isAvailable
-                                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
-                                  : "bg-rose-500/15 text-rose-300 border border-rose-500/40"
+                                  ? "bg-emerald-500/15 text-emerald-700 border border-emerald-500/40"
+                                  : "bg-rose-500/15 text-rose-700 border border-rose-500/40"
                               }`}
                             >
                               {item.isAvailable ? "Available" : "Hidden"}
@@ -870,29 +890,29 @@ export default function CafeMenuPage() {
                           </div>
 
                           {/* Variants pricing breakdown */}
-                          <div className="mt-3 space-y-1 rounded-xl border border-[#222018] bg-[#161410] p-2.5">
+                          <div className="mt-3 space-y-1 rounded-md border border-[#dde3ea] bg-[#f7f9fc] p-2.5">
                             {item.variants.map((v) => (
                               <div key={v.id} className="flex items-center justify-between text-xs">
-                                <span className="text-[#b8b2aa]">{v.name}</span>
-                                <span className="font-bold text-[#e8be6a]">{formatPrice(v.pricePaise)}</span>
+                                <span className="text-[#4a5568]">{v.name}</span>
+                                <span className="font-bold text-[#1f5fbf]">{formatPrice(v.pricePaise)}</span>
                               </div>
                             ))}
                           </div>
                         </div>
 
                         {/* Action buttons */}
-                        <div className="mt-3 flex items-center gap-2 border-t border-[#222018] pt-3">
+                        <div className="mt-3 flex items-center gap-2 border-t border-[#dde3ea] pt-3">
                           <button
                             type="button"
                             onClick={() => editProduct(item)}
-                            className="flex-1 rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-1.5 text-xs font-semibold text-[#f4efe8] transition hover:border-[#c9993a]/50 hover:text-white"
+                            className="flex-1 rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-1.5 text-xs font-semibold text-[#1a2433] transition hover:border-[#1f5fbf]/50 hover:text-[#1a2433]"
                           >
                             Edit
                           </button>
                           <button
                             type="button"
                             onClick={() => void deleteProduct(item)}
-                            className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
+                            className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20"
                           >
                             Delete
                           </button>
@@ -908,18 +928,18 @@ export default function CafeMenuPage() {
           /* Categories Workspace */
           <div className="grid gap-8 lg:grid-cols-[400px_1fr]">
             {/* Category Form */}
-            <div className="h-fit rounded-3xl border border-[#222018] bg-gradient-to-b from-[#111010] to-[#0c0a08] p-4 sm:p-6 shadow-2xl">
+            <div className="h-fit rounded-lg border border-[#dde3ea] bg-white p-4 sm:p-6 shadow-sm">
               <div className="mb-5">
-                <h2 className="text-lg font-bold text-white">
+                <h2 className="text-lg font-bold text-[#1a2433]">
                   {editingCategoryId ? "Edit Menu Category" : "Add Menu Category"}
                 </h2>
-                <p className="text-xs text-[#b8b2aa]">Organize food and drink offerings into sections</p>
+                <p className="text-xs text-[#4a5568]">Organize food and drink offerings into sections</p>
               </div>
 
               <form onSubmit={saveCategory} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#b8b2aa]">
-                    Category Name <span className="text-[#e8be6a]">*</span>
+                  <label className="block text-sm font-medium text-[#1a2433]">
+                    Category Name <span className="text-[#1f5fbf]">*</span>
                   </label>
                   <input
                     type="text"
@@ -927,13 +947,13 @@ export default function CafeMenuPage() {
                     maxLength={80}
                     value={categoryName}
                     onChange={(e) => setCategoryName(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 py-2.5 text-xs text-[#f4efe8] placeholder-[#b8b2aa]/50 outline-none transition focus:border-[#c9993a]"
+                    className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
                     placeholder="e.g. Popcorn, Cold Beverages, Combos"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#b8b2aa]">
+                  <label className="block text-sm font-medium text-[#1a2433]">
                     Display Order
                   </label>
                   <input
@@ -942,7 +962,7 @@ export default function CafeMenuPage() {
                     max="10000"
                     value={categoryOrder}
                     onChange={(e) => setCategoryOrder(Number(e.target.value))}
-                    className="mt-1.5 w-full rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 py-2.5 text-xs text-[#f4efe8] outline-none transition focus:border-[#c9993a]"
+                    className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 text-xs text-[#1a2433] outline-none transition focus:border-[#1f5fbf]"
                   />
                 </div>
 
@@ -950,7 +970,7 @@ export default function CafeMenuPage() {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="flex-1 rounded-xl bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#080808] shadow-md shadow-[#c9993a]/20 transition hover:brightness-110 active:scale-95 disabled:opacity-50"
+                    className="flex-1 rounded-md bg-[#1f5fbf] hover:bg-[#174a96] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
                   >
                     {saving ? "Saving..." : editingCategoryId ? "Update Category" : "Create Category"}
                   </button>
@@ -958,7 +978,7 @@ export default function CafeMenuPage() {
                     <button
                       type="button"
                       onClick={resetCategory}
-                      className="rounded-xl border border-[#2c2820] bg-[#161410] px-4 py-2.5 text-xs font-semibold text-[#b8b2aa] transition hover:bg-[#222018] hover:text-white"
+                      className="rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-4 py-2.5 text-xs font-semibold text-[#4a5568] transition hover:bg-[#e8edf3] hover:text-[#1a2433]"
                     >
                       Cancel
                     </button>
@@ -970,12 +990,12 @@ export default function CafeMenuPage() {
             {/* Categories List */}
             <div>
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-base font-bold text-white">Active Categories ({categories.length})</h2>
+                <h2 className="text-base font-bold text-[#1a2433]">Active Categories ({categories.length})</h2>
               </div>
 
               {categories.length === 0 ? (
-                <div className="flex min-h-[250px] flex-col items-center justify-center rounded-3xl border border-dashed border-[#222018] bg-[#111010]/30 p-8 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#2c2820] bg-[#161410] text-[#c9993a]">
+                <div className="flex min-h-[250px] flex-col items-center justify-center rounded-lg border border-dashed border-[#dde3ea] bg-white p-8 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-[#c9d2de] bg-[#f7f9fc] text-[#1f5fbf]">
                     <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
                       <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
                       <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
@@ -983,8 +1003,8 @@ export default function CafeMenuPage() {
                       <path d="M9 16h6" />
                     </svg>
                   </div>
-                  <h3 className="mt-3 text-sm font-bold text-white">No categories configured</h3>
-                  <p className="mt-1 text-xs text-[#b8b2aa]">Add categories to group your cinema food menu</p>
+                  <h3 className="mt-3 text-sm font-bold text-[#1a2433]">No categories configured</h3>
+                  <p className="mt-1 text-xs text-[#4a5568]">Add categories to group your cinema food menu</p>
                 </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -993,21 +1013,21 @@ export default function CafeMenuPage() {
                     return (
                       <div
                         key={category.id}
-                        className="flex flex-col justify-between rounded-2xl border border-[#222018] bg-gradient-to-b from-[#111010] to-[#0c0a08] p-4 shadow-md transition hover:border-[#c9993a]/50"
+                        className="flex flex-col justify-between rounded-lg border border-[#dde3ea] bg-white p-4 shadow-sm transition hover:border-[#1f5fbf]/50"
                       >
                         <div className="flex items-start justify-between">
                           <div>
-                            <h3 className="text-sm font-bold text-white">{category.name}</h3>
-                            <p className="mt-1 text-xs text-[#b8b2aa]">
-                              Sort index: {category.sortOrder} • <span className="font-semibold text-[#e8be6a]">{productCount} items</span>
+                            <h3 className="text-sm font-bold text-[#1a2433]">{category.name}</h3>
+                            <p className="mt-1 text-xs text-[#4a5568]">
+                              Sort index: {category.sortOrder} • <span className="font-semibold text-[#1f5fbf]">{productCount} items</span>
                             </p>
                           </div>
-                          <span className="rounded-md border border-[#2c2820] bg-[#161410] px-2 py-0.5 font-mono text-[10px] text-[#e8be6a]">
+                          <span className="rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-2 py-0.5 font-mono text-xs text-[#1f5fbf]">
                             #{category.id}
                           </span>
                         </div>
 
-                        <div className="mt-4 flex gap-2 border-t border-[#222018] pt-3">
+                        <div className="mt-4 flex gap-2 border-t border-[#dde3ea] pt-3">
                           <button
                             type="button"
                             onClick={() => {
@@ -1015,14 +1035,14 @@ export default function CafeMenuPage() {
                               setCategoryName(category.name);
                               setCategoryOrder(category.sortOrder);
                             }}
-                            className="flex-1 rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-1.5 text-xs font-semibold text-[#f4efe8] transition hover:border-[#c9993a]/50 hover:text-white"
+                            className="flex-1 rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-1.5 text-xs font-semibold text-[#1a2433] transition hover:border-[#1f5fbf]/50 hover:text-[#1a2433]"
                           >
                             Edit
                           </button>
                           <button
                             type="button"
                             onClick={() => void deleteCategory(category)}
-                            className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
+                            className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20"
                           >
                             Delete
                           </button>

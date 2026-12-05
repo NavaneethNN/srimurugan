@@ -3,9 +3,11 @@ import { and, eq, inArray, lt, or } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { foodOrders, foodProducts } from "@/lib/schema";
 import type { FoodOrderItem } from "@/lib/foodMenu";
-import { createRazorpayOrder, razorpayKeyId, RazorpayBusyError } from "@/lib/razorpay";
+import { createRazorpayOrder, razorpayKeyId, RazorpayAuthError, RazorpayBusyError } from "@/lib/razorpay";
 import { createHash, randomUUID } from "node:crypto";
 import { readJsonBody, RequestTooLargeError } from "@/lib/requestBody";
+import { normalizeSeat, seatError } from "@/lib/seat";
+import { resolveSeat } from "@/lib/seatLayoutStore";
 import { retryRead } from "@/lib/retryRead";
 
 type RequestedItem = { productId: number; variantId: string; quantity: number };
@@ -30,7 +32,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Enter your name, seat and at least one menu item." }, { status: 400 });
     }
     const customerName = typeof body.customerName === "string" ? body.customerName.trim() : "";
-    const seat = typeof body.seat === "string" ? body.seat.trim() : "";
+    let seat = typeof body.seat === "string" ? normalizeSeat(body.seat) : "";
     const requested: unknown[] = Array.isArray(body.items) ? body.items : [];
     const checkoutKey = typeof body.checkoutKey === "string" ? body.checkoutKey : "";
     const validShape = requested.every((item): item is RequestedItem => {
@@ -40,10 +42,20 @@ export async function POST(request: NextRequest) {
         typeof entry.variantId === "string" && entry.variantId.length > 0 && entry.variantId.length <= 100 &&
         Number.isInteger(entry.quantity) && Number(entry.quantity) > 0 && Number(entry.quantity) <= 20;
     });
-    if (!customerName || customerName.length > 120 || !seat || seat.length > 120 || !requested.length || requested.length > 30 || !validShape ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(checkoutKey)) {
-      return NextResponse.json({ error: "Enter your name and seat, then choose items from the menu." }, { status: 400 });
-    }
+    const invalid =
+      !customerName ? "Please enter your name for the order." :
+      customerName.length > 120 ? "Name is too long (120 characters maximum)." :
+      seatError(seat) ? seatError(seat) :
+      !requested.length ? "Your cart is empty. Add at least one item." :
+      requested.length > 30 ? "Too many different items in one order (30 maximum)." :
+      !validShape ? "One of the cart items is invalid or has more than 20 units. Please review your cart." :
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(checkoutKey) ? "Checkout could not start. Please refresh the page and try again." :
+      null;
+    if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
+    // Only seats that exist in the auditorium layout (Admin › Seat Layout) are accepted.
+    const seatMatch = await resolveSeat(seat);
+    if (!seatMatch.ok) return NextResponse.json({ error: seatMatch.error, seatInvalid: true }, { status: 400 });
+    seat = seatMatch.code;
     const keyId = (process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_TEST_API_KEY)?.trim();
     const keySecret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_TEST_API_SECRET)?.trim();
     if (!process.env.SESSION_SECRET || !keyId || !keySecret) {
@@ -69,7 +81,7 @@ export async function POST(request: NextRequest) {
     let claimedOrderId: number | null = null;
     let amountPaise = existing?.amountPaise || 0;
     if (existing) {
-      if (existing.requestHash !== requestHash) return NextResponse.json({ error: "Your cart changed. Please start a new checkout." }, { status: 409 });
+      if (existing.requestHash !== requestHash) return NextResponse.json({ error: "Your cart changed. Please start a new checkout.", cartChanged: true }, { status: 409 });
       if (existing.paymentStatus === "paid") return NextResponse.json({ error: "This order is already paid. Check your order confirmation." }, { status: 409 });
       if (existing.paymentStatus === "created" && existing.razorpayOrderId && existing.amountPaise) return readyCheckout(existing);
       const [claimed] = await db.update(foodOrders).set({ paymentStatus: "creating", updatedAt: new Date() })
@@ -87,10 +99,10 @@ export async function POST(request: NextRequest) {
         const product = byId.get(requestedItem.productId);
         const variant = product?.variants.find((choice) => choice.id === requestedItem.variantId);
         if (!product?.isAvailable || !variant) {
-          return NextResponse.json({ error: "Your menu has changed. Please refresh the page and review your order." }, { status: 409 });
+          return NextResponse.json({ error: "Your menu has changed. Please refresh the page and review your order.", menuChanged: true }, { status: 409 });
         }
         if (!Number.isSafeInteger(variant.pricePaise) || variant.pricePaise === null || variant.pricePaise <= 0) {
-          return NextResponse.json({ error: "Some items are not yet priced. Please choose priced items only." }, { status: 409 });
+          return NextResponse.json({ error: "Some items are not yet priced. Please choose priced items only.", menuChanged: true }, { status: 409 });
         }
         amountPaise += variant.pricePaise * requestedItem.quantity;
         items.push({ productId: product.id, variantId: variant.id, name: product.name, variantName: variant.name,
@@ -104,7 +116,7 @@ export async function POST(request: NextRequest) {
       }).onConflictDoNothing({ target: foodOrders.checkoutKey }).returning({ id: foodOrders.id });
       if (!inserted) {
         const [duplicate] = await retryRead(() => db.select().from(foodOrders).where(eq(foodOrders.checkoutKey, checkoutKey)).limit(1));
-        if (duplicate?.requestHash !== requestHash) return NextResponse.json({ error: "Your cart changed. Please start a new checkout." }, { status: 409 });
+        if (duplicate?.requestHash !== requestHash) return NextResponse.json({ error: "Your cart changed. Please start a new checkout.", cartChanged: true }, { status: 409 });
         if (duplicate.paymentStatus === "created" && duplicate.razorpayOrderId) return readyCheckout(duplicate);
         return checkoutPreparing();
       }
@@ -129,6 +141,7 @@ export async function POST(request: NextRequest) {
     }
   } catch (error) {
     if (error instanceof RequestTooLargeError) return NextResponse.json({ error: "The order is too large." }, { status: 413 });
+    if (error instanceof RazorpayAuthError) return NextResponse.json({ error: error.message }, { status: 503 });
     if (error instanceof RazorpayBusyError) return NextResponse.json({ error: error.message }, { status: 503, headers: { "Retry-After": String(error.retryAfterSeconds) } });
     console.error("Food order submission failed", error instanceof Error ? error.name : "UnknownError");
     return NextResponse.json({ error: "We could not send your order. Please try again." }, { status: 500 });

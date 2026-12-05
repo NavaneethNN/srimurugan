@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { foodOrders } from "@/lib/schema";
 import { captureRazorpayPayment, fetchRazorpayPayment, isCapturedFoodPayment } from "@/lib/razorpay";
 import { createSeatEditToken, SEAT_EDIT_WINDOW_MS } from "@/lib/foodOrderEdit";
+import { scheduleVistaSync } from "@/lib/vistaSync";
 
 export type ConfirmedFoodOrder = Pick<
   typeof foodOrders.$inferSelect,
@@ -64,6 +65,8 @@ export async function confirmFoodPayment(orderId: number, razorpayOrderId: strin
     statusLogs: initialLogs,
   }).where(and(eq(foodOrders.id, orderId), eq(foodOrders.razorpayOrderId, razorpayOrderId), eq(foodOrders.paymentStatus, "created")))
     .returning();
+  // Only the call that actually marked it paid sends it to Vista (webhook/verify/status can race).
+  if (updated) scheduleVistaSync(updated.id);
   const confirmed = updated || (await db.select().from(foodOrders).where(eq(foodOrders.id, orderId)).limit(1))[0];
   return confirmed?.paymentStatus === "paid" && confirmed.razorpayPaymentId === paymentId ? confirmed : null;
 }

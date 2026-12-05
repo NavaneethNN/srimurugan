@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
+import Icon from "@/components/Icon";
 
 const highlights = [
   {
@@ -133,9 +134,9 @@ export default function CafeShowcase() {
             </Link>
             <Link
               href="/order-food"
-              className="inline-flex min-h-12 items-center justify-center rounded-lg border border-surface-border bg-card px-6 text-xs font-bold uppercase tracking-wider text-foreground transition hover:border-gold hover:text-gold"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-surface-border bg-card px-6 text-xs font-bold uppercase tracking-wider text-foreground transition hover:border-gold hover:text-gold"
             >
-              Browse Full Menu →
+              Browse Full Menu <Icon name="arrowRight" className="h-4 w-4" />
             </Link>
           </div>
         </div>
@@ -167,9 +168,9 @@ export default function CafeShowcase() {
             </div>
             <Link
               href="/order-food"
-              className="text-xs font-bold text-gold transition hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-bold text-gold transition hover:underline"
             >
-              View all 25 snacks & beverages →
+              View all 25 snacks & beverages <Icon name="arrowRight" className="h-3.5 w-3.5" />
             </Link>
           </div>
 
@@ -239,7 +240,7 @@ export default function CafeShowcase() {
                         <path d="M9 2v19" />
                       </svg>
                       <span>Order to Seat</span>
-                      <span aria-hidden="true">→</span>
+                      <Icon name="arrowRight" className="h-4 w-4" />
                     </Link>
                   </div>
                 </div>
@@ -283,9 +284,9 @@ export default function CafeShowcase() {
             </div>
             <Link
               href="/order-food"
-              className="btn-gold shrink-0 px-6 py-3.5 text-xs tracking-wider"
+              className="btn-gold inline-flex shrink-0 items-center gap-2 px-6 py-3.5 text-xs tracking-wider"
             >
-              Order Now to Seat →
+              Order Now to Seat <Icon name="arrowRight" className="h-4 w-4" />
             </Link>
           </div>
         </div>

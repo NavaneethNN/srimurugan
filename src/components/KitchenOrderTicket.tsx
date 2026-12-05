@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { formatPrice } from "@/lib/foodMenu";
+import Icon from "@/components/Icon";
 
 export type KotOrder = {
   id: number;
@@ -14,6 +14,7 @@ export type KotOrder = {
   acceptedAt?: string | null;
   completedBy?: string | null;
   completedAt?: string | null;
+  vistaBookingId?: string | null;
   createdAt: string;
 };
 
@@ -61,6 +62,7 @@ export function generateKotRawText(order: KotOrder, device: string, staffName?: 
   lines.push(doubleLine);
 
   lines.push(`Order: #${order.id}   Time: ${formatKotDateTime(order.createdAt)}`);
+  if (order.vistaBookingId) lines.push(`VISTA BOOKING: ${order.vistaBookingId}`);
   lines.push(`Device: ${device}`);
   if (order.acceptedBy || staffName) {
     lines.push(`Staff:  ${order.acceptedBy || staffName}`);
@@ -111,6 +113,8 @@ export default function KitchenOrderTicketModal({
   const [copied, setCopied] = useState(false);
   const [printed, setPrinted] = useState(isPrinted);
 
+  // Printer preferences live in browser storage, so they can only be read after mount.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     try {
       const savedDevice = localStorage.getItem("cafe_kot_selected_printer");
@@ -136,6 +140,7 @@ export default function KitchenOrderTicketModal({
   useEffect(() => {
     setPrinted(isPrinted);
   }, [isPrinted]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
     if (autoLaunchPrint) {
@@ -303,33 +308,33 @@ export default function KitchenOrderTicketModal({
 
       {/* Modal Backdrop (screen view) */}
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-4 backdrop-blur-sm overflow-y-auto"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 sm:p-4 overflow-y-auto"
         role="dialog"
         aria-modal="true"
         aria-labelledby="kot-modal-title"
       >
-        <div className="relative my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl border border-[#2c2820] bg-[#111010] p-4 sm:p-5 shadow-2xl text-[#f4efe8]">
+        <div className="relative my-auto w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-lg border border-[#c9d2de] bg-white p-4 sm:p-5 shadow-sm text-[#1a2433]">
           {/* Header */}
-          <div className="flex items-start justify-between border-b border-[#222018] pb-4">
+          <div className="flex items-start justify-between border-b border-[#dde3ea] pb-4">
             <div>
               <div className="flex items-center gap-2">
-                <span className="inline-flex h-2 w-2 rounded-full bg-emerald-400" />
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#c9993a]">
+                <span className="inline-flex h-2 w-2 rounded-full bg-emerald-600" />
+                <span className="text-xs font-bold uppercase tracking-wide text-[#1f5fbf]">
                   Kitchen Order Ticket (KOT)
                 </span>
               </div>
-              <h2 id="kot-modal-title" className="mt-1 text-xl font-bold text-white">
-                Order #{order.id} · {order.seat}
+              <h2 id="kot-modal-title" className="mt-1 text-2xl font-bold text-[#1a2433]">
+                Seat {order.seat} · #{order.id}
               </h2>
             </div>
             {onClose && (
               <button
                 type="button"
                 onClick={onClose}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#2c2820] bg-[#161410] text-[#b8b2aa] hover:border-[#c9993a] hover:text-white transition"
+                className="flex h-12 w-12 items-center justify-center rounded-lg border-2 border-[#c9d2de] bg-white text-[#4a5568] hover:border-[#1f5fbf] hover:text-[#1a2433] transition"
                 aria-label="Close KOT preview"
               >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <line x1="18" y1="6" x2="6" y2="18" />
                   <line x1="6" y1="6" x2="18" y2="18" />
                 </svg>
@@ -337,11 +342,44 @@ export default function KitchenOrderTicketModal({
             )}
           </div>
 
-          {/* Printer Configuration Controls */}
-          <div className="mt-4 space-y-3 rounded-xl border border-[#222018] bg-[#161410] p-3 text-xs">
+          {/* Main actions: big and first */}
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="flex min-h-16 flex-[2] items-center justify-center gap-3 rounded-lg bg-[#1f5fbf] px-4 text-xl font-bold text-white shadow-sm transition hover:bg-[#174a96] active:scale-[0.99]"
+            >
+              <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                <polyline points="6 9 6 2 18 2 18 9" />
+                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                <rect x="6" y="14" width="12" height="8" />
+              </svg>
+              {printed ? "Print again" : "Print ticket"}
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-16 flex-1 rounded-lg border-2 border-[#c9d2de] bg-white px-4 text-xl font-bold text-[#4a5568] hover:bg-[#eef1f5]"
+              >
+                Close
+              </button>
+            )}
+          </div>
+          {printed && (
+            <p className="mt-2 flex items-center gap-2 text-base font-semibold text-emerald-700">
+              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+              Ticket sent to printer
+            </p>
+          )}
+
+          {/* Printer Configuration Controls — set once, so kept folded away */}
+          <details className="mt-4 rounded-md border border-[#dde3ea] bg-[#f7f9fc] text-xs">
+          <summary className="cursor-pointer select-none px-3 py-3 text-sm font-semibold text-[#4a5568]">Printer settings</summary>
+          <div className="space-y-3 border-t border-[#dde3ea] p-3">
             {/* Select Printer Option */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <label htmlFor="kot-printer-select" className="font-semibold text-[#b8b2aa]">
+              <label htmlFor="kot-printer-select" className="font-semibold text-[#4a5568]">
                 Select Printer:
               </label>
               <div className="flex-1 max-w-xs">
@@ -349,7 +387,7 @@ export default function KitchenOrderTicketModal({
                   id="kot-printer-select"
                   value={isCustomDevice ? "__custom__" : device}
                   onChange={(e) => handleDeviceChange(e.target.value)}
-                  className="w-full rounded-lg border border-[#2c2820] bg-[#0c0a08] px-2.5 py-1.5 text-xs text-[#f4efe8] outline-none focus:border-[#c9993a]"
+                  className="w-full rounded-lg border border-[#c9d2de] bg-[#f7f9fc] px-2.5 py-1.5 text-xs text-[#1a2433] outline-none focus:border-[#1f5fbf]"
                 >
                   {PRINTER_PRESETS.map((p) => (
                     <option key={p} value={p}>
@@ -364,23 +402,23 @@ export default function KitchenOrderTicketModal({
                     value={device}
                     onChange={(e) => handleCustomDeviceChange(e.target.value)}
                     placeholder="Enter device model (e.g. Canon G2010)"
-                    className="mt-1.5 w-full rounded-lg border border-[#2c2820] bg-[#0c0a08] px-2.5 py-1 text-xs text-[#f4efe8] outline-none focus:border-[#c9993a]"
+                    className="mt-1.5 w-full rounded-lg border border-[#c9d2de] bg-[#f7f9fc] px-2.5 py-1 text-xs text-[#1a2433] outline-none focus:border-[#1f5fbf]"
                   />
                 )}
               </div>
             </div>
 
             {/* Paper Format & Size Options */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-t border-[#222018] pt-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-t border-[#dde3ea] pt-2.5">
               <div className="flex items-center gap-2">
-                <span className="text-[#b8b2aa]">Page Size:</span>
+                <span className="text-[#4a5568]">Page Size:</span>
                 <button
                   type="button"
                   onClick={() => handlePageSizeChange("a4")}
-                  className={`rounded px-2.5 py-1 text-[11px] font-bold transition ${
+                  className={`rounded px-2.5 py-1 text-xs font-bold transition ${
                     pageSize === "a4"
-                      ? "bg-[#c9993a] text-black shadow"
-                      : "border border-[#2c2820] bg-[#0c0a08] text-[#b8b2aa] hover:text-white"
+                      ? "bg-[#1f5fbf] text-white shadow"
+                      : "border border-[#c9d2de] bg-[#f7f9fc] text-[#4a5568] hover:text-[#1a2433]"
                   }`}
                 >
                   A4 Page (Top Center)
@@ -388,10 +426,10 @@ export default function KitchenOrderTicketModal({
                 <button
                   type="button"
                   onClick={() => handlePageSizeChange("roll")}
-                  className={`rounded px-2.5 py-1 text-[11px] font-bold transition ${
+                  className={`rounded px-2.5 py-1 text-xs font-bold transition ${
                     pageSize === "roll"
-                      ? "bg-[#c9993a] text-black shadow"
-                      : "border border-[#2c2820] bg-[#0c0a08] text-[#b8b2aa] hover:text-white"
+                      ? "bg-[#1f5fbf] text-white shadow"
+                      : "border border-[#c9d2de] bg-[#f7f9fc] text-[#4a5568] hover:text-[#1a2433]"
                   }`}
                 >
                   Thermal Roll
@@ -399,14 +437,14 @@ export default function KitchenOrderTicketModal({
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-[#b8b2aa]">Width:</span>
+                <span className="text-[#4a5568]">Width:</span>
                 <button
                   type="button"
                   onClick={() => handlePaperWidthChange("80mm")}
-                  className={`rounded px-2 py-0.5 text-[11px] font-bold transition ${
+                  className={`rounded px-2 py-0.5 text-xs font-bold transition ${
                     paperWidth === "80mm"
-                      ? "bg-[#c9993a] text-black"
-                      : "border border-[#2c2820] bg-[#0c0a08] text-[#b8b2aa] hover:text-white"
+                      ? "bg-[#1f5fbf] text-white"
+                      : "border border-[#c9d2de] bg-[#f7f9fc] text-[#4a5568] hover:text-[#1a2433]"
                   }`}
                 >
                   80mm (Standard)
@@ -414,10 +452,10 @@ export default function KitchenOrderTicketModal({
                 <button
                   type="button"
                   onClick={() => handlePaperWidthChange("58mm")}
-                  className={`rounded px-2 py-0.5 text-[11px] font-bold transition ${
+                  className={`rounded px-2 py-0.5 text-xs font-bold transition ${
                     paperWidth === "58mm"
-                      ? "bg-[#c9993a] text-black"
-                      : "border border-[#2c2820] bg-[#0c0a08] text-[#b8b2aa] hover:text-white"
+                      ? "bg-[#1f5fbf] text-white"
+                      : "border border-[#c9d2de] bg-[#f7f9fc] text-[#4a5568] hover:text-[#1a2433]"
                   }`}
                 >
                   58mm (Mini)
@@ -426,8 +464,8 @@ export default function KitchenOrderTicketModal({
             </div>
 
             {/* Mark as Printed Toggle Option */}
-            <div className="flex items-center justify-between border-t border-[#222018] pt-2">
-              <span className="text-[11px] text-[#b8b2aa]">
+            <div className="flex items-center justify-between border-t border-[#dde3ea] pt-2">
+              <span className="text-xs text-[#4a5568]">
                 {pageSize === "a4"
                   ? "Calibrated for A4 paper: centered horizontally, starting from top"
                   : "Calibrated for continuous thermal roll paper"}
@@ -438,20 +476,21 @@ export default function KitchenOrderTicketModal({
                   type="checkbox"
                   checked={printed}
                   onChange={toggleMarkPrinted}
-                  className="h-4 w-4 rounded border-[#2c2820] bg-[#0c0a08] text-[#c9993a] focus:ring-0"
+                  className="h-4 w-4 rounded border-[#c9d2de] bg-[#f7f9fc] text-[#1f5fbf] focus:ring-0"
                 />
-                <span className={`text-[11px] font-bold ${printed ? "text-emerald-400" : "text-[#b8b2aa]"}`}>
+                <span className={`text-xs font-bold ${printed ? "text-emerald-700" : "text-[#4a5568]"}`}>
                   {printed ? "Marked as Printed" : "Mark as Printed"}
                 </span>
               </label>
             </div>
           </div>
+          </details>
 
           {/* A4 Sheet Simulation Preview Container */}
-          <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-[#222018] bg-[#080808] p-3 sm:p-5 overflow-hidden">
-            <div className="mb-2.5 flex items-center justify-between w-full max-w-[340px] px-1 text-[11px] text-[#b8b2aa]">
-              <span className="flex items-center gap-1.5 font-semibold text-[#f4efe8]">
-                <svg className="h-3.5 w-3.5 text-[#e8be6a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <div className="mt-4 flex flex-col items-center justify-center rounded-md border border-[#dde3ea] bg-[#eef1f5] p-3 sm:p-5 overflow-hidden">
+            <div className="mb-2.5 flex items-center justify-between w-full max-w-[340px] px-1 text-xs text-[#4a5568]">
+              <span className="flex items-center gap-1.5 font-semibold text-[#1a2433]">
+                <svg className="h-3.5 w-3.5 text-[#1f5fbf]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                   <polyline points="14 2 14 8 20 8" />
                   <line x1="16" y1="13" x2="8" y2="13" />
@@ -460,15 +499,15 @@ export default function KitchenOrderTicketModal({
                 </svg>
                 <span>{pageSize === "a4" ? "A4 Page Layout" : "Thermal Roll Layout"}</span>
               </span>
-              <span className="rounded bg-[#c9993a]/15 border border-[#c9993a]/30 px-2 py-0.5 text-[10px] font-bold text-[#e8be6a]">
+              <span className="rounded bg-[#1f5fbf]/15 border border-[#1f5fbf]/30 px-2 py-0.5 text-xs font-bold text-[#1f5fbf]">
                 {pageSize === "a4" ? "Top Center Aligned" : "Left Aligned"}
               </span>
             </div>
 
             {/* A4 sheet miniature frame */}
-            <div className="relative flex flex-col items-center w-full max-w-[340px] pt-2 pb-4 px-3 rounded-lg border border-dashed border-[#333025] bg-[#111010]/80">
-              <span className="text-[10px] text-[#b8b2aa]/70 uppercase tracking-widest mb-2 font-mono">
-                ↑ Top of {pageSize === "a4" ? "A4 Sheet" : "Roll"} ↑
+            <div className="relative flex flex-col items-center w-full max-w-[340px] pt-2 pb-4 px-3 rounded-lg border border-dashed border-[#c9d2de] bg-white">
+              <span className="mb-2 inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-wide text-[#64748b]">
+                <Icon name="arrowUp" className="h-3.5 w-3.5" /> Top of {pageSize === "a4" ? "A4 Sheet" : "Roll"} <Icon name="arrowUp" className="h-3.5 w-3.5" />
               </span>
               <div
                 id="kot-print-area"
@@ -486,14 +525,14 @@ export default function KitchenOrderTicketModal({
           </div>
 
           {/* Action Buttons */}
-          <div className="mt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-[#222018]">
+          <div className="mt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-[#dde3ea]">
             <div className="flex flex-wrap gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={handleCopyText}
-                className="inline-flex min-h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 text-xs font-semibold text-[#f4efe8] hover:border-[#c9993a] transition"
+                className="inline-flex min-h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 text-xs font-semibold text-[#1a2433] hover:border-[#1f5fbf] transition"
               >
-                <svg className="h-3.5 w-3.5 text-[#e8be6a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg className="h-3.5 w-3.5 text-[#1f5fbf]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
                   <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                 </svg>
@@ -503,10 +542,10 @@ export default function KitchenOrderTicketModal({
               <button
                 type="button"
                 onClick={toggleMarkPrinted}
-                className={`inline-flex min-h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                className={`inline-flex min-h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition ${
                   printed
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
-                    : "border-[#2c2820] bg-[#161410] text-[#b8b2aa] hover:text-white"
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20"
+                    : "border-[#c9d2de] bg-[#f7f9fc] text-[#4a5568] hover:text-[#1a2433]"
                 }`}
               >
                 <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -521,7 +560,7 @@ export default function KitchenOrderTicketModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-10 flex-1 sm:flex-none rounded-xl border border-[#2c2820] bg-[#161410] px-4 text-xs font-semibold text-[#b8b2aa] hover:text-white transition"
+                  className="min-h-10 flex-1 sm:flex-none rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-4 text-xs font-semibold text-[#4a5568] hover:text-[#1a2433] transition"
                 >
                   Done / Close
                 </button>
@@ -530,7 +569,7 @@ export default function KitchenOrderTicketModal({
               <button
                 type="button"
                 onClick={handlePrint}
-                className="inline-flex min-h-10 flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] px-5 text-xs font-black uppercase tracking-wider text-[#080808] shadow-md shadow-[#c9993a]/20 transition hover:brightness-110 active:scale-95"
+                className="inline-flex min-h-10 flex-1 sm:flex-none items-center justify-center gap-2 rounded-md bg-[#1f5fbf] hover:bg-[#174a96] px-5 text-xs font-bold uppercase tracking-wide text-white shadow-sm transition active:scale-95"
               >
                 <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <polyline points="6 9 6 2 18 2 18 9" />

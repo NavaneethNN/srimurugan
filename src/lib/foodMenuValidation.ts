@@ -6,6 +6,7 @@ export type ProductInput = {
   description: string;
   imageUrl: string;
   tag: string | null;
+  isVeg: boolean;
   isAvailable: boolean;
   sortOrder: number;
   variants: { id?: string; name: string; pricePaise: number }[];
@@ -42,6 +43,7 @@ export function parseProductInput(body: unknown): ProductInput {
   const tag = typeof record.tag === "string" ? record.tag.trim() : "";
   const sortOrder = record.sortOrder === undefined ? 0 : record.sortOrder;
   const isAvailable = record.isAvailable === undefined ? true : record.isAvailable;
+  const isVeg = record.isVeg === undefined ? true : record.isVeg;
   const rawVariants = record.variants;
 
   if (!Number.isSafeInteger(categoryId) || Number(categoryId) < 1) throw new Error("Choose a category.");
@@ -51,6 +53,7 @@ export function parseProductInput(body: unknown): ProductInput {
   if (tag.length > 80) throw new Error("Tag is too long.");
   if (!Number.isInteger(sortOrder) || Number(sortOrder) < 0 || Number(sortOrder) > 10000) throw new Error("Enter a valid display order.");
   if (typeof isAvailable !== "boolean") throw new Error("Invalid availability value.");
+  if (typeof isVeg !== "boolean") throw new Error("Invalid vegetarian value.");
   if (!Array.isArray(rawVariants) || rawVariants.length < 1 || rawVariants.length > 20) throw new Error("Add 1–20 variants.");
 
   const variants = rawVariants.map((value) => {
@@ -67,7 +70,7 @@ export function parseProductInput(body: unknown): ProductInput {
   if (new Set(variants.map((variant) => variant.name.toLocaleLowerCase())).size !== variants.length) {
     throw new Error("Variant names must be unique within a product.");
   }
-  return { categoryId: Number(categoryId), name, description, imageUrl, tag: tag || null, sortOrder: Number(sortOrder), isAvailable, variants };
+  return { categoryId: Number(categoryId), name, description, imageUrl, tag: tag || null, isVeg, sortOrder: Number(sortOrder), isAvailable, variants };
 }
 
 export function assignVariantIds(input: ProductInput["variants"], existing: FoodVariant[] = []): FoodVariant[] {

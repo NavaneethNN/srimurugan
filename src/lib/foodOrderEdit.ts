@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const SEAT_EDIT_WINDOW_MS = 300_000; // 5 minutes
+export const SEAT_EDIT_WINDOW_LABEL = `${SEAT_EDIT_WINDOW_MS / 60_000}-minute`;
 
 function secret() {
   const value = process.env.SESSION_SECRET;

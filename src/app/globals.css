@@ -274,6 +274,30 @@ body {
   border-radius: 1px;
 }
 
+/* ── Order-food page: clean white theme (scoped to that page only) ──── */
+.order-white {
+  --background: #ffffff;
+  --foreground: #111827;
+  --gold: #b45309;        /* amber-700: warm, appetising, 5:1 contrast on white */
+  --gold-light: #d97706;
+  --gold-dark: #92400e;
+  --card: #ffffff;
+  --card-border: #e5e7eb;
+  --muted: #4b5563;
+  --surface: #f6f7f9;
+  --surface-border: #e5e7eb;
+}
+.order-white .btn-gold {
+  border-radius: 0.6rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  font-size: 0.95rem;
+}
+.order-white .btn-gold:hover { box-shadow: 0 6px 18px rgba(180, 83, 9, 0.25); }
+.order-white .order-input { border-color: #d1d5db; }
+.order-white .order-input::placeholder { color: #6b7280; }
+.order-white .order-input:focus { box-shadow: 0 0 0 3px rgba(180, 83, 9, 0.15); }
+
 /* ── Gold button ───────────────────────────────────────────────────── */
 .btn-gold {
   display: inline-flex;

@@ -27,7 +27,7 @@ export default function TestIndexPage() {
           <h1 className="section-title">Test Suite</h1>
           <p className="mt-4 max-w-xl mx-auto text-[var(--muted)] text-sm leading-relaxed">
             Pick a feature area below to run through manual test cases, mark them pass / fail, and add notes.
-            Results are saved in your browser's local storage.
+            Results are saved in your browser&apos;s local storage.
           </p>
         </section>
 

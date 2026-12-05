@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import Icon from "@/components/Icon";
 
 const BOOKING_URL =
   "https://in.bookmyshow.com/cinemas/COIM/murugan-cinemas-ac-4k-atmos-thudiyalur/buytickets/MCTC/";
@@ -86,13 +87,13 @@ export default function Hero() {
               rel="noopener noreferrer"
               className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded bg-[#c9993a] px-8 text-sm font-bold uppercase tracking-[0.12em] text-[#080808] shadow-[0_10px_30px_rgba(201,153,58,0.3)] transition hover:-translate-y-0.5 hover:bg-[#e8be6a] sm:w-auto"
             >
-              Book Tickets <span aria-hidden="true">↗</span>
+              Book Tickets <Icon name="arrowUpRight" className="h-4 w-4" />
             </Link>
             <a
               href="#now-showing"
               className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded border border-white/40 px-7 text-sm font-semibold uppercase tracking-[0.12em] text-white transition hover:border-[#e8be6a] hover:text-[#e8be6a] sm:w-auto"
             >
-              Now Showing <span aria-hidden="true">→</span>
+              Now Showing <Icon name="arrowRight" className="h-4 w-4" />
             </a>
             <Link
               href="/order-food"

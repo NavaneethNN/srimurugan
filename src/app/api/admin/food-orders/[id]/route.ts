@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { foodOrders } from "@/lib/schema";
-import { resolveActorFromRequest, updateOrderStatus } from "@/lib/orderStatusUpdate";
+import { updateOrderStatus } from "@/lib/orderStatusUpdate";
 
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
@@ -36,7 +36,8 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   }
 
   try {
-    const actor = await resolveActorFromRequest(request, body.staffName);
+    // This route sits behind the admin proxy, so the actor is always an admin.
+    const actor = { type: "admin" as const, name: body.staffName?.trim().slice(0, 120) || "Admin" };
     const result = await updateOrderStatus({
       orderId,
       nextStatus: body.status,

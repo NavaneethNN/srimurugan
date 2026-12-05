@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { createAdminSession, verifyAdminSession, isAdminPasswordValid, ADMIN_SESSION_SECONDS } from "../src/lib/adminSession";
+import { createAdminSession, verifyAdminSession, isAdminPasswordValid } from "../src/lib/adminSession";
 import { recommendAddOns, recommendVariantUpgrade } from "../src/lib/foodRecommendations";
 import { isCapturedFoodPayment, verifyRazorpaySignature, verifyRazorpayWebhook } from "../src/lib/razorpay";
 import { readJsonBody, RequestTooLargeError } from "../src/lib/requestBody";
@@ -23,7 +23,7 @@ const categories: FoodCategory[] = [
 ];
 
 const product = (id: number, categoryId: number, pricePaise: number | null, isAvailable = true): FoodProduct => ({
-  id, categoryId, name: `Product ${id}`, description: "", imageUrl: "", tag: null,
+  id, categoryId, name: `Product ${id}`, description: "", imageUrl: "", tag: null, isVeg: true,
   variants: [{ id: `v${id}`, name: "Regular", pricePaise }], isAvailable, sortOrder: id,
 });
 
@@ -702,12 +702,36 @@ test("PRINTER_PRESETS includes Canon G2010 desktop A4 printer and thermal models
 
 test("ORDER_TRANSITIONS strictly forbids cancelling completed (delivered) orders", async () => {
   const { ORDER_TRANSITIONS } = await import("../src/lib/orderStatusUpdate");
-  // Only pending orders can be cancelled
-  assert.deepEqual(ORDER_TRANSITIONS.cancelled, ["pending"]);
+  // Only pending/preparing orders can be cancelled (admin only)
+  assert.deepEqual(ORDER_TRANSITIONS.cancelled, ["pending", "preparing"]);
   // Completed orders can never be cancelled
   assert.equal(ORDER_TRANSITIONS.cancelled.includes("completed"), false);
   // Completed status only accepts transition from preparing
   assert.deepEqual(ORDER_TRANSITIONS.completed, ["preparing"]);
   // Preparing status only accepts transition from pending
   assert.deepEqual(ORDER_TRANSITIONS.preparing, ["pending"]);
+});
+
+// ─── UX fixes: seat validation, multi-order session ───────────────────────────
+
+test("seat validation accepts real seats and rejects junk", async () => {
+  const { seatError, normalizeSeat } = await import("../src/lib/seat");
+  assert.equal(seatError("Row E, Seat 12"), null);
+  assert.equal(seatError("E12"), null);
+  assert.equal(normalizeSeat("  Row   E  "), "Row E");
+  assert.ok(seatError(""));
+  assert.ok(seatError("Row E"), "needs a number");
+  assert.ok(seatError("1"), "too short");
+  assert.ok(seatError("A".repeat(41) + "1"), "too long");
+  assert.ok(seatError("E12 <script>"), "unsafe characters");
+});
+
+test("customer session tracks several orders, newest first, and stays backward compatible", async () => {
+  const { createCustomerOrderSession, verifyCustomerOrderSessionIds, verifyCustomerOrderSession } = await import("../src/lib/customerOrderSession");
+  const now = Date.now();
+  const token = createCustomerOrderSession([30, 29, 28], "secret", now);
+  assert.deepEqual(verifyCustomerOrderSessionIds(token, "secret", now), [30, 29, 28]);
+  assert.equal(verifyCustomerOrderSession(token, "secret", now), 30);
+  assert.deepEqual(verifyCustomerOrderSessionIds(token.replace("30-29", "31-29"), "secret", now), []);
+  assert.deepEqual(verifyCustomerOrderSessionIds(createCustomerOrderSession([1, 2, 3, 4, 5, 6, 7], "secret", now), "secret", now), [1, 2, 3, 4, 5]);
 });

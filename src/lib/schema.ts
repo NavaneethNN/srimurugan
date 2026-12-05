@@ -64,6 +64,13 @@ export const foodOrders = pgTable("food_orders", {
   cancelledBy: varchar("cancelled_by", { length: 120 }),
   cancelledAt: timestamp("cancelled_at"),
   statusLogs: jsonb("status_logs").$type<OrderStatusLog[]>().default([]),
+  // Vista POS integration: null = not sent (integration off when paid).
+  vistaStatus: varchar("vista_status", { length: 20 }),
+  vistaBookingId: varchar("vista_booking_id", { length: 80 }),
+  vistaBookingNumber: varchar("vista_booking_number", { length: 80 }),
+  vistaError: text("vista_error"),
+  vistaAttempts: integer("vista_attempts").default(0).notNull(),
+  vistaLastAttemptAt: timestamp("vista_last_attempt_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -93,10 +100,18 @@ export const foodProducts = pgTable("food_products", {
   description: text("description").default("").notNull(),
   imageUrl: text("image_url").notNull(),
   tag: varchar("tag", { length: 80 }),
+  isVeg: boolean("is_veg").default(true).notNull(),
   variants: jsonb("variants").$type<FoodVariant[]>().notNull(),
   isAvailable: boolean("is_available").default(true).notNull(),
   sortOrder: integer("sort_order").default(0).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// Small key/value store for back-office settings (e.g. the Vista POS connection).
+export const appSettings = pgTable("app_settings", {
+  key: varchar("key", { length: 60 }).primaryKey(),
+  value: jsonb("value").notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

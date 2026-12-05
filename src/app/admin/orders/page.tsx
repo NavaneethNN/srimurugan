@@ -32,16 +32,18 @@ type Order = {
   cancelledBy?: string | null;
   cancelledAt?: string | null;
   statusLogs?: OrderStatusLog[] | null;
+  vistaStatus?: "sending" | "sent" | "failed" | "check" | null;
+  vistaBookingId?: string | null;
   createdAt: string;
 };
 
 const filterTabs: { value: Filter; label: string; dotColor: string }[] = [
-  { value: "active", label: "Active Queue", dotColor: "bg-[#e8be6a]" },
-  { value: "pending", label: "New", dotColor: "bg-[#c9993a]" },
-  { value: "preparing", label: "Preparing", dotColor: "bg-sky-400" },
-  { value: "completed", label: "Completed", dotColor: "bg-emerald-400" },
-  { value: "cancelled", label: "Cancelled", dotColor: "bg-rose-400" },
-  { value: "all", label: "All Orders", dotColor: "bg-[#b8b2aa]" },
+  { value: "active", label: "Active Queue", dotColor: "bg-[#1f5fbf]" },
+  { value: "pending", label: "New", dotColor: "bg-[#1f5fbf]" },
+  { value: "preparing", label: "Preparing", dotColor: "bg-sky-500" },
+  { value: "completed", label: "Completed", dotColor: "bg-emerald-600" },
+  { value: "cancelled", label: "Cancelled", dotColor: "bg-rose-500" },
+  { value: "all", label: "All Orders", dotColor: "bg-[#94a3b8]" },
 ];
 
 function formatOrderTime(isoString: string): string {
@@ -222,7 +224,7 @@ export default function FoodOrdersPage() {
       setError(`Order #${order.id} has already been delivered and cannot be cancelled.`);
       return;
     }
-    if (status === "cancelled" && !window.confirm(`Cancel order #${order.id}? The customer will see this status.`)) {
+    if (status === "cancelled" && !window.confirm(`Cancel order #${order.id}? The customer will see this status. Any refund must be processed manually.`)) {
       return;
     }
     setSavingId(order.id);
@@ -268,33 +270,33 @@ export default function FoodOrdersPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#080808] text-[#f4efe8]">
-      <AdminNav title="Auditorium Order Queue" />
+    <main className="min-h-screen bg-[#eef1f5] text-[#1a2433] lg:pl-60">
+      <AdminNav title="Food Orders" />
 
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         {/* Page Top Header */}
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
+              <h1 className="text-xl font-semibold text-[#1a2433] sm:text-2xl">
                 Food &amp; Beverage Delivery
               </h1>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#c9993a]/40 bg-[#c9993a]/10 px-3 py-1 text-xs font-bold text-[#e8be6a]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1f5fbf]/40 bg-[#1f5fbf]/10 px-3 py-1 text-xs font-bold text-[#1f5fbf]">
                 <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#e8be6a] opacity-75" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-[#c9993a]" />
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#1f5fbf] opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-[#1f5fbf]" />
                 </span>
                 {activeCount} Active in Queue
               </span>
             </div>
-            <p className="mt-0.5 font-dancing text-lg text-[#c9993a]">
+            <p className="mt-0.5 text-sm text-[#64748b]">
               Direct-to-seat hot food &amp; snack delivery monitoring
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             {updatedAt && (
-              <span className="text-xs font-medium text-[#b8b2aa]">
+              <span className="text-xs font-medium text-[#4a5568]">
                 Updated {updatedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
               </span>
             )}
@@ -306,10 +308,10 @@ export default function FoodOrdersPage() {
                 void loadOrders();
               }}
               disabled={isRefreshing}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#2c2820] bg-[#111010] px-3.5 py-2 text-xs font-semibold text-[#f4efe8] shadow-sm transition hover:border-[#c9993a]/60 hover:bg-[#161410] disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-md border border-[#c9d2de] bg-white px-3.5 py-2 text-xs font-semibold text-[#1a2433] shadow-sm transition hover:border-[#1f5fbf]/60 hover:bg-[#f7f9fc] disabled:opacity-50"
             >
               <svg
-                className={`h-3.5 w-3.5 text-[#e8be6a] ${isRefreshing ? "animate-spin" : ""}`}
+                className={`h-3.5 w-3.5 text-[#1f5fbf] ${isRefreshing ? "animate-spin" : ""}`}
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -329,9 +331,9 @@ export default function FoodOrdersPage() {
 
         {/* Informational banner if browsing older history */}
         {browsingHistory && (
-          <div className="mb-5 flex items-center justify-between rounded-xl border border-sky-500/40 bg-sky-950/30 px-4 py-3 text-xs text-sky-200">
+          <div className="mb-5 flex items-center justify-between rounded-md border border-sky-500/40 bg-sky-50 px-4 py-3 text-xs text-sky-700">
             <div className="flex items-center gap-2">
-              <svg className="h-4 w-4 shrink-0 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg className="h-4 w-4 shrink-0 text-sky-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <circle cx="12" cy="12" r="10" />
                 <line x1="12" y1="8" x2="12" y2="12" />
                 <line x1="12" y1="16" x2="12.01" y2="16" />
@@ -345,7 +347,7 @@ export default function FoodOrdersPage() {
                 setBrowsingHistory(false);
                 void loadOrders();
               }}
-              className="font-semibold underline hover:text-white"
+              className="font-semibold underline hover:text-[#1a2433]"
             >
               Resume Live Mode
             </button>
@@ -354,8 +356,8 @@ export default function FoodOrdersPage() {
 
         {/* Error Alert */}
         {error && (
-          <div role="alert" className="mb-6 flex items-start gap-3 rounded-2xl border border-rose-500/40 bg-rose-950/40 p-4 text-sm text-rose-200">
-            <svg className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <div role="alert" className="mb-6 flex items-start gap-3 rounded-lg border border-rose-500/40 bg-rose-50 p-4 text-sm text-rose-700">
+            <svg className="mt-0.5 h-5 w-5 shrink-0 text-rose-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <circle cx="12" cy="12" r="10" />
               <line x1="12" y1="8" x2="12" y2="12" />
               <line x1="12" y1="16" x2="12.01" y2="16" />
@@ -365,7 +367,7 @@ export default function FoodOrdersPage() {
         )}
 
         {/* Filter Tabs & Search Bar */}
-        <div className="mb-6 flex flex-col gap-4 rounded-3xl border border-[#222018] bg-[#111010]/80 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+        <div className="mb-6 flex flex-col gap-4 rounded-lg border border-[#dde3ea] bg-white p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
           {/* Scrollable Filters */}
           <div className="no-scrollbar touch-scroll-x flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0" aria-label="Order status filter">
             {filterTabs.map((item) => {
@@ -377,19 +379,19 @@ export default function FoodOrdersPage() {
                   type="button"
                   onClick={() => chooseFilter(item.value)}
                   aria-pressed={isSelected}
-                  className={`group relative flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  className={`group relative flex shrink-0 items-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold transition ${
                     isSelected
-                      ? "bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] text-[#080808] font-bold shadow-md shadow-[#c9993a]/20"
-                      : "border border-[#2c2820] bg-[#161410] text-[#b8b2aa] hover:border-[#c9993a]/40 hover:text-white"
+                      ? "bg-[#1f5fbf] hover:bg-[#174a96] text-white font-bold shadow-sm"
+                      : "border border-[#c9d2de] bg-[#f7f9fc] text-[#4a5568] hover:border-[#1f5fbf]/40 hover:text-[#1a2433]"
                   }`}
                 >
-                  <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? "bg-[#080808]" : item.dotColor}`} />
+                  <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? "bg-[#eef1f5]" : item.dotColor}`} />
                   <span>{item.label}</span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                    className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${
                       isSelected
-                        ? "bg-[#080808]/20 text-[#080808]"
-                        : "bg-[#111010] text-[#b8b2aa] group-hover:text-white"
+                        ? "bg-white/20 text-white"
+                        : "bg-white text-[#4a5568] group-hover:text-[#1a2433]"
                     }`}
                   >
                     {count}
@@ -402,7 +404,7 @@ export default function FoodOrdersPage() {
           {/* Search Box */}
           <div className="relative shrink-0 sm:w-72">
             <svg
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#c9993a]"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#1f5fbf]"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -418,13 +420,13 @@ export default function FoodOrdersPage() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search seat, #id, or guest..."
-              className="h-10 w-full rounded-xl border border-[#2c2820] bg-[#161410] pl-10 pr-9 text-xs text-[#f4efe8] placeholder-[#b8b2aa]/60 outline-none transition focus:border-[#c9993a] focus:ring-1 focus:ring-[#c9993a]/40"
+              className="h-10 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] pl-10 pr-9 text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf] focus:ring-1 focus:ring-[#1f5fbf]/40"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#b8b2aa] hover:text-white"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4a5568] hover:text-[#1a2433]"
                 aria-label="Clear search"
               >
                 <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -438,14 +440,14 @@ export default function FoodOrdersPage() {
 
         {/* Content Section */}
         {loading && orders.length === 0 ? (
-          <div className="flex min-h-[360px] flex-col items-center justify-center rounded-3xl border border-[#222018] bg-[#111010]/50 p-8 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#c9993a]/30 bg-[#c9993a]/10 text-[#e8be6a]">
+          <div className="flex min-h-[360px] flex-col items-center justify-center rounded-lg border border-[#dde3ea] bg-white p-8 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-[#1f5fbf]/30 bg-[#1f5fbf]/10 text-[#1f5fbf]">
               <svg className="h-6 w-6 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
               </svg>
             </div>
-            <p className="mt-4 text-sm font-semibold text-white">Loading orders queue...</p>
-            <p className="mt-1 text-xs text-[#b8b2aa]">Connecting to Sri Murugan Cinema order stream</p>
+            <p className="mt-4 text-sm font-semibold text-[#1a2433]">Loading orders queue...</p>
+            <p className="mt-1 text-xs text-[#4a5568]">Connecting to Sri Murugan Cinema order stream</p>
           </div>
         ) : visibleOrders.length ? (
           <div className="grid gap-4">
@@ -458,14 +460,14 @@ export default function FoodOrdersPage() {
               return (
                 <article
                   key={order.id}
-                  className={`group relative overflow-hidden rounded-2xl border bg-gradient-to-b from-[#111010] to-[#0c0a08] p-5 shadow-xl transition duration-200 hover:border-[#c9993a]/50 ${
+                  className={`group relative overflow-hidden rounded-lg border bg-white p-5 shadow-sm transition duration-200 hover:border-[#1f5fbf]/50 ${
                     isPending
-                      ? "border-[#c9993a]/60 ring-1 ring-[#c9993a]/30"
+                      ? "border-[#1f5fbf]/60 ring-1 ring-[#1f5fbf]/30"
                       : isPreparing
                       ? "border-sky-500/50"
                       : isCompleted
                       ? "border-emerald-500/30"
-                      : "border-[#222018] opacity-75"
+                      : "border-[#dde3ea] opacity-75"
                   }`}
                 >
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -473,47 +475,47 @@ export default function FoodOrdersPage() {
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                         {/* Order ID */}
-                        <span className="font-mono text-sm font-bold text-[#e8be6a]">
+                        <span className="font-mono text-sm font-bold text-[#1f5fbf]">
                           #{order.id}
                         </span>
 
                         {/* Status Badge */}
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider ${
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-sm font-semibold ${
                             isPending
-                              ? "bg-[#c9993a]/15 text-[#e8be6a] border border-[#c9993a]/40"
+                              ? "bg-[#1f5fbf]/15 text-[#1f5fbf] border border-[#1f5fbf]/40"
                               : isPreparing
-                              ? "bg-sky-500/15 text-sky-300 border border-sky-500/40"
+                              ? "bg-sky-500/15 text-sky-700 border border-sky-500/40"
                               : isCompleted
-                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
-                              : "bg-rose-500/15 text-rose-300 border border-rose-500/40"
+                              ? "bg-emerald-500/15 text-emerald-700 border border-emerald-500/40"
+                              : "bg-rose-500/15 text-rose-700 border border-rose-500/40"
                           }`}
                         >
                           <span
                             className={`h-1.5 w-1.5 rounded-full ${
                               isPending
-                                ? "bg-[#e8be6a] animate-pulse"
+                                ? "bg-[#1f5fbf] animate-pulse"
                                 : isPreparing
-                                ? "bg-sky-400 animate-pulse"
+                                ? "bg-sky-500 animate-pulse"
                                 : isCompleted
-                                ? "bg-emerald-400"
-                                : "bg-rose-400"
+                                ? "bg-emerald-600"
+                                : "bg-rose-500"
                             }`}
                           />
                           {isPending ? "New Order" : order.status}
                         </span>
 
                         {/* Relative Elapsed Timer */}
-                        <span className="text-xs text-[#b8b2aa] font-medium">
+                        <span className="text-xs text-[#4a5568] font-medium">
                           • {formatElapsed(order.createdAt)} ({formatOrderTime(order.createdAt)})
                         </span>
                       </div>
 
                       {/* Primary Destination: Seat Highlight */}
                       <div className="flex flex-wrap items-center gap-2">
-                        <div className="flex items-center gap-2 rounded-xl border border-[#c9993a]/40 bg-[#c9993a]/15 px-3 py-1.5 shadow-sm">
+                        <div className="flex items-center gap-2 rounded-md border border-[#1f5fbf]/40 bg-[#1f5fbf]/15 px-3 py-1.5 shadow-sm">
                           <svg
-                            className="h-4 w-4 shrink-0 text-[#e8be6a]"
+                            className="h-4 w-4 shrink-0 text-[#1f5fbf]"
                             viewBox="0 0 24 24"
                             fill="none"
                             stroke="currentColor"
@@ -526,14 +528,14 @@ export default function FoodOrdersPage() {
                             <path d="M5 18v2" />
                             <path d="M19 18v2" />
                           </svg>
-                          <span className="text-sm font-bold text-[#e8be6a]">
+                          <span className="text-sm font-bold text-[#1f5fbf]">
                             {order.seat}
                           </span>
                         </div>
 
-                        <span className="text-xs text-[#b8b2aa]">
+                        <span className="text-xs text-[#4a5568]">
                           Guest:{" "}
-                          <strong className="text-white">
+                          <strong className="text-[#1a2433]">
                             {order.customerName?.trim() || "Guest Customer"}
                           </strong>
                         </span>
@@ -542,21 +544,21 @@ export default function FoodOrdersPage() {
                       {/* Staff Handling Status Badge */}
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         {order.acceptedBy ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-xs text-sky-200">
-                            <svg className="h-3.5 w-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-xs text-sky-700">
+                            <svg className="h-3.5 w-3.5 text-sky-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
                               <circle cx="12" cy="7" r="4" />
                             </svg>
                             <span>
-                              Accepted by: <strong className="font-bold text-white">{order.acceptedBy}</strong>
+                              Accepted by: <strong className="font-bold text-[#1a2433]">{order.acceptedBy}</strong>
                             </span>
                             {order.acceptedAt && (
-                              <span className="text-sky-300/80">• {formatOrderTime(order.acceptedAt)}</span>
+                              <span className="text-sky-700">• {formatOrderTime(order.acceptedAt)}</span>
                             )}
                           </span>
                         ) : isPending ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9993a]/30 bg-[#c9993a]/10 px-2.5 py-1 text-xs text-[#e8be6a]">
-                            <svg className="h-3.5 w-3.5 text-[#e8be6a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#1f5fbf]/30 bg-[#1f5fbf]/10 px-2.5 py-1 text-xs text-[#1f5fbf]">
+                            <svg className="h-3.5 w-3.5 text-[#1f5fbf]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <circle cx="12" cy="12" r="10" />
                               <polyline points="12 6 12 12 16 14" />
                             </svg>
@@ -565,32 +567,32 @@ export default function FoodOrdersPage() {
                         ) : null}
 
                         {order.completedBy && (
-                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-200">
-                            <svg className="h-3.5 w-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-700">
+                            <svg className="h-3.5 w-3.5 text-emerald-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                               <polyline points="22 4 12 14.01 9 11.01" />
                             </svg>
                             <span>
-                              Delivered by: <strong className="font-bold text-white">{order.completedBy}</strong>
+                              Delivered by: <strong className="font-bold text-[#1a2433]">{order.completedBy}</strong>
                             </span>
                             {order.completedAt && (
-                              <span className="text-emerald-300/80">• {formatOrderTime(order.completedAt)}</span>
+                              <span className="text-emerald-700">• {formatOrderTime(order.completedAt)}</span>
                             )}
                           </span>
                         )}
 
                         {order.cancelledBy && (
-                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-200">
-                            <svg className="h-3.5 w-3.5 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-700">
+                            <svg className="h-3.5 w-3.5 text-rose-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <circle cx="12" cy="12" r="10" />
                               <line x1="15" y1="9" x2="9" y2="15" />
                               <line x1="9" y1="9" x2="15" y2="15" />
                             </svg>
                             <span>
-                              Cancelled by: <strong className="font-bold text-white">{order.cancelledBy}</strong>
+                              Cancelled by: <strong className="font-bold text-[#1a2433]">{order.cancelledBy}</strong>
                             </span>
                             {order.cancelledAt && (
-                              <span className="text-rose-300/80">• {formatOrderTime(order.cancelledAt)}</span>
+                              <span className="text-rose-700">• {formatOrderTime(order.cancelledAt)}</span>
                             )}
                           </span>
                         )}
@@ -600,9 +602,9 @@ export default function FoodOrdersPage() {
                     {/* Right: Payment & Action Buttons */}
                     <div className="flex flex-col sm:flex-row sm:items-center lg:items-end justify-between sm:justify-start gap-3 w-full lg:w-auto">
                       {/* Price Pill */}
-                      <div className="flex sm:block items-center justify-between w-full sm:w-auto rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 py-1.5 sm:text-right">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#b8b2aa]">Total Paid</p>
-                        <p className="text-base font-extrabold text-[#e8be6a]">
+                      <div className="flex sm:block items-center justify-between w-full sm:w-auto rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-1.5 sm:text-right">
+                        <p className="text-sm font-medium text-[#1a2433]">Total Paid</p>
+                        <p className="text-base font-extrabold text-[#1f5fbf]">
                           {formatPrice(order.amountPaise)}
                         </p>
                       </div>
@@ -614,7 +616,7 @@ export default function FoodOrdersPage() {
                             type="button"
                             disabled={savingId === order.id}
                             onClick={() => void updateStatus(order, "preparing")}
-                            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] px-4 py-2.5 text-xs font-bold text-[#080808] shadow-md shadow-[#c9993a]/20 transition hover:brightness-110 active:scale-95 disabled:opacity-50"
+                            className="inline-flex items-center gap-2 rounded-md bg-[#1f5fbf] hover:bg-[#174a96] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
                           >
                             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                               <circle cx="12" cy="12" r="10" />
@@ -629,7 +631,7 @@ export default function FoodOrdersPage() {
                             type="button"
                             disabled={savingId === order.id}
                             onClick={() => void updateStatus(order, "completed")}
-                            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-black shadow-md shadow-emerald-500/20 transition hover:bg-emerald-400 active:scale-95 disabled:opacity-50"
+                            className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-500 active:scale-95 disabled:opacity-50"
                           >
                             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                               <polyline points="20 6 9 17 4 12" />
@@ -641,9 +643,9 @@ export default function FoodOrdersPage() {
                         <button
                           type="button"
                           onClick={() => setPrintOrder(order)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-2 text-xs font-semibold text-[#f4efe8] hover:border-[#c9993a] hover:text-[#e8be6a] transition"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-2 text-xs font-semibold text-[#1a2433] hover:border-[#1f5fbf] hover:text-[#1f5fbf] transition"
                         >
-                          <svg className="h-3.5 w-3.5 text-[#e8be6a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <svg className="h-3.5 w-3.5 text-[#1f5fbf]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                             <polyline points="6 9 6 2 18 2 18 9" />
                             <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
                             <rect x="6" y="14" width="12" height="8" />
@@ -651,12 +653,12 @@ export default function FoodOrdersPage() {
                           <span>Print KOT</span>
                         </button>
 
-                        {isPending && (
+                        {(isPending || order.status === "preparing") && (
                           <button
                             type="button"
                             disabled={savingId === order.id}
                             onClick={() => void updateStatus(order, "cancelled")}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20 disabled:opacity-50"
                           >
                             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                               <line x1="18" y1="6" x2="6" y2="18" />
@@ -670,8 +672,8 @@ export default function FoodOrdersPage() {
                   </div>
 
                   {/* Items Ordered List */}
-                  <div className="mt-4 border-t border-[#222018] pt-3">
-                    <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#b8b2aa]">
+                  <div className="mt-4 border-t border-[#dde3ea] pt-3">
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wide text-[#4a5568]">
                       Food &amp; Beverage Items ({order.items?.reduce((s, i) => s + i.quantity, 0) || 0})
                     </p>
                     <div className="flex flex-wrap gap-2">
@@ -679,16 +681,16 @@ export default function FoodOrdersPage() {
                         order.items.map((item, index) => (
                           <div
                             key={`${item.name}-${index}`}
-                            className="inline-flex items-center gap-2 rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-1.5 text-xs"
+                            className="inline-flex items-center gap-2 rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-1.5 text-xs"
                           >
-                            <span className="flex h-5 w-5 items-center justify-center rounded-lg bg-[#c9993a]/20 font-bold text-[#e8be6a]">
+                            <span className="flex h-5 w-5 items-center justify-center rounded-lg bg-[#1f5fbf]/20 font-bold text-[#1f5fbf]">
                               {item.quantity}×
                             </span>
-                            <span className="font-semibold text-white">
+                            <span className="font-semibold text-[#1a2433]">
                               {item.name}
                             </span>
                             {item.variantName && (
-                              <span className="rounded-md border border-[#2c2820] bg-[#111010] px-1.5 py-0.5 text-[10px] text-[#b8b2aa]">
+                              <span className="rounded-md border border-[#c9d2de] bg-white px-1.5 py-0.5 text-xs text-[#4a5568]">
                                 {item.variantName}
                               </span>
                             )}
@@ -698,28 +700,38 @@ export default function FoodOrdersPage() {
                   </div>
 
                   {/* Footer metadata & Action Logs toggle */}
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#222018] pt-3 text-[11px] text-[#b8b2aa]">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#dde3ea] pt-3 text-xs text-[#4a5568]">
                     <div className="flex flex-wrap items-center gap-3">
                       {order.razorpayPaymentId && (
                         <div className="flex items-center gap-1.5">
-                          <svg className="h-3.5 w-3.5 text-[#c9993a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <svg className="h-3.5 w-3.5 text-[#1f5fbf]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <rect x="1" y="4" width="22" height="16" rx="2" ry="2" />
                             <line x1="1" y1="10" x2="23" y2="10" />
                           </svg>
                           <span>Payment ID:</span>
-                          <code className="rounded bg-[#080808] px-1.5 py-0.5 font-mono text-[10px] text-[#e8be6a]">
+                          <code className="rounded bg-[#eef1f5] px-1.5 py-0.5 font-mono text-xs text-[#1f5fbf]">
                             {order.razorpayPaymentId}
                           </code>
                         </div>
                       )}
+                      {order.vistaBookingId ? (
+                        <div className="flex items-center gap-1.5">
+                          <span>Vista booking:</span>
+                          <code className="rounded bg-[#1a2433] px-1.5 py-0.5 font-mono text-xs font-semibold text-white">{order.vistaBookingId}</code>
+                        </div>
+                      ) : order.vistaStatus === "failed" || order.vistaStatus === "check" ? (
+                        <a href="/admin/vista" className="font-semibold text-rose-700 underline">Not in Vista – fix</a>
+                      ) : order.vistaStatus === "sending" ? (
+                        <span>Sending to Vista…</span>
+                      ) : null}
                     </div>
 
                     <button
                       type="button"
                       onClick={() => toggleLogs(order.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-1.5 text-xs font-semibold text-[#f4efe8] transition hover:border-[#c9993a]/60 hover:bg-[#222018]"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-1.5 text-xs font-semibold text-[#1a2433] transition hover:border-[#1f5fbf]/60 hover:bg-[#e8edf3]"
                     >
-                      <svg className="h-3.5 w-3.5 text-[#e8be6a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <svg className="h-3.5 w-3.5 text-[#1f5fbf]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <circle cx="12" cy="12" r="10" />
                         <polyline points="12 6 12 12 16 14" />
                       </svg>
@@ -729,7 +741,7 @@ export default function FoodOrdersPage() {
                           : `Order Logs & Staff Timeline (${timeline.length})`}
                       </span>
                       <svg
-                        className={`h-3 w-3 text-[#b8b2aa] transition-transform ${
+                        className={`h-3 w-3 text-[#4a5568] transition-transform ${
                           expandedLogs[order.id] ? "rotate-180" : ""
                         }`}
                         viewBox="0 0 24 24"
@@ -744,22 +756,22 @@ export default function FoodOrdersPage() {
 
                   {/* Expandable Order Logs Timeline */}
                   {expandedLogs[order.id] && (
-                    <div className="mt-3 rounded-2xl border border-[#2c2820] bg-[#0c0a08] p-4 sm:p-5">
-                      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#222018] pb-3">
+                    <div className="mt-3 rounded-lg border border-[#c9d2de] bg-[#f7f9fc] p-4 sm:p-5">
+                      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#dde3ea] pb-3">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold uppercase tracking-wider text-[#e8be6a]">
+                          <span className="text-xs font-bold uppercase tracking-wide text-[#1f5fbf]">
                             Order Audit Log &amp; Staff Handling History
                           </span>
-                          <span className="rounded-full bg-[#161410] px-2 py-0.5 text-[10px] font-mono text-[#b8b2aa] border border-[#2c2820]">
+                          <span className="rounded-full bg-[#f7f9fc] px-2 py-0.5 text-xs font-mono text-[#4a5568] border border-[#c9d2de]">
                             #{order.id}
                           </span>
                         </div>
-                        <span className="text-[11px] text-[#b8b2aa]">
+                        <span className="text-xs text-[#4a5568]">
                           {timeline.length} {timeline.length === 1 ? "event recorded" : "events recorded"}
                         </span>
                       </div>
 
-                      <div className="relative space-y-4 pl-6 before:absolute before:bottom-2 before:left-2 before:top-2 before:w-0.5 before:bg-[#2c2820]">
+                      <div className="relative space-y-4 pl-6 before:absolute before:bottom-2 before:left-2 before:top-2 before:w-0.5 before:bg-[#dde3ea]">
                         {timeline.map((event, idx) => {
                           const isPlaced = event.action === "placed";
                           const isAccepted = event.action === "accepted";
@@ -773,14 +785,14 @@ export default function FoodOrdersPage() {
                               <div
                                 className={`absolute -left-6 top-0.5 flex h-4 w-4 -translate-x-1/2 items-center justify-center rounded-full border ${
                                   isAccepted
-                                    ? "border-sky-400 bg-sky-950 text-sky-300"
+                                    ? "border-sky-500 bg-sky-50 text-sky-700"
                                     : isCompletedEvent
-                                    ? "border-emerald-400 bg-emerald-950 text-emerald-300"
+                                    ? "border-emerald-500 bg-emerald-50 text-emerald-700"
                                     : isCancelledEvent
-                                    ? "border-rose-400 bg-rose-950 text-rose-300"
+                                    ? "border-rose-500 bg-rose-50 text-rose-700"
                                     : isSeatUpdated
-                                    ? "border-amber-400 bg-amber-950 text-amber-300"
-                                    : "border-[#e8be6a] bg-[#161410] text-[#e8be6a]"
+                                    ? "border-amber-500 bg-amber-50 text-amber-700"
+                                    : "border-[#1f5fbf] bg-[#f7f9fc] text-[#1f5fbf]"
                                 }`}
                               >
                                 <span className="h-1.5 w-1.5 rounded-full bg-current" />
@@ -791,14 +803,14 @@ export default function FoodOrdersPage() {
                                   <span
                                     className={`font-bold ${
                                       isAccepted
-                                        ? "text-sky-300"
+                                        ? "text-sky-700"
                                         : isCompletedEvent
-                                        ? "text-emerald-300"
+                                        ? "text-emerald-700"
                                         : isCancelledEvent
-                                        ? "text-rose-300"
+                                        ? "text-rose-700"
                                         : isSeatUpdated
-                                        ? "text-amber-300"
-                                        : "text-[#e8be6a]"
+                                        ? "text-amber-700"
+                                        : "text-[#1f5fbf]"
                                     }`}
                                   >
                                     {isPlaced
@@ -814,32 +826,32 @@ export default function FoodOrdersPage() {
 
                                   {/* Prominent Staff Attribution Pill */}
                                   {(isAccepted || isCompletedEvent || isCancelledEvent) && (
-                                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-xs text-sky-200">
-                                      <svg className="h-3 w-3 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-xs text-sky-700">
+                                      <svg className="h-3 w-3 text-sky-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                         <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
                                         <circle cx="12" cy="7" r="4" />
                                       </svg>
                                       <span>
-                                        Staff Member: <strong className="font-bold text-white text-xs">{event.actorName || (isAccepted ? order.acceptedBy : isCompletedEvent ? order.completedBy : order.cancelledBy) || "Staff"}</strong>
+                                        Staff Member: <strong className="font-bold text-[#1a2433] text-xs">{event.actorName || (isAccepted ? order.acceptedBy : isCompletedEvent ? order.completedBy : order.cancelledBy) || "Staff"}</strong>
                                       </span>
-                                      <span className="text-[10px] text-sky-300/70 uppercase">({event.actorType})</span>
+                                      <span className="text-xs text-sky-700 uppercase">({event.actorType})</span>
                                     </span>
                                   )}
 
                                   {isPlaced && (
-                                    <span className="rounded bg-[#161410] px-2 py-0.5 text-[11px] font-semibold text-[#b8b2aa] border border-[#2c2820]">
-                                      Customer: <strong className="text-white">{event.actorName || order.customerName || "Customer"}</strong>
+                                    <span className="rounded bg-[#f7f9fc] px-2 py-0.5 text-xs font-semibold text-[#4a5568] border border-[#c9d2de]">
+                                      Customer: <strong className="text-[#1a2433]">{event.actorName || order.customerName || "Customer"}</strong>
                                     </span>
                                   )}
                                 </div>
 
-                                <div className="text-[11px] font-mono text-[#b8b2aa]">
+                                <div className="text-xs font-mono text-[#4a5568]">
                                   {formatOrderTime(event.timestamp)} ({formatElapsed(event.timestamp)})
                                 </div>
                               </div>
 
                               {event.note && (
-                                <p className="mt-1.5 rounded-xl border border-[#222018] bg-[#161410]/70 p-2.5 text-[11px] text-[#f4efe8]">
+                                <p className="mt-1.5 rounded-md border border-[#dde3ea] bg-[#f7f9fc] p-2.5 text-xs text-[#1a2433]">
                                   {event.note}
                                 </p>
                               )}
@@ -854,18 +866,18 @@ export default function FoodOrdersPage() {
             })}
           </div>
         ) : (
-          <div className="flex min-h-[360px] flex-col items-center justify-center rounded-3xl border border-dashed border-[#222018] bg-[#111010]/30 p-8 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#2c2820] bg-[#161410] text-[#c9993a]">
-              <svg className="h-8 w-8 text-[#c9993a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <div className="flex min-h-[360px] flex-col items-center justify-center rounded-lg border border-dashed border-[#dde3ea] bg-white p-8 text-center">
+            <div className="flex h-16 w-16 items-center justify-center rounded-lg border border-[#c9d2de] bg-[#f7f9fc] text-[#1f5fbf]">
+              <svg className="h-8 w-8 text-[#1f5fbf]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
                 <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
                 <path d="M3 6h18" />
                 <path d="M16 10a4 4 0 0 1-8 0" />
               </svg>
             </div>
-            <h3 className="mt-4 text-base font-bold text-white">
+            <h3 className="mt-4 text-base font-bold text-[#1a2433]">
               {search ? "No matching orders found" : "No orders in this view"}
             </h3>
-            <p className="mt-1 max-w-sm text-xs text-[#b8b2aa]">
+            <p className="mt-1 max-w-sm text-xs text-[#4a5568]">
               {search
                 ? `No orders matched "${search}". Try searching by order number, guest name, or screen.`
                 : "When customers order from their seats via the QR menu, confirmed orders will display here automatically."}
@@ -874,7 +886,7 @@ export default function FoodOrdersPage() {
               <button
                 type="button"
                 onClick={() => setSearch("")}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-1.5 text-xs font-semibold text-[#f4efe8] hover:border-[#c9993a]/50"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-1.5 text-xs font-semibold text-[#1a2433] hover:border-[#1f5fbf]/50"
               >
                 Clear Search
               </button>
@@ -889,18 +901,18 @@ export default function FoodOrdersPage() {
               type="button"
               disabled={loadingMore}
               onClick={() => void loadOrders(nextCursor)}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#2c2820] bg-[#111010] px-6 py-2.5 text-xs font-semibold text-[#f4efe8] shadow-sm transition hover:border-[#c9993a]/50 hover:bg-[#161410] disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-md border border-[#c9d2de] bg-white px-6 py-2.5 text-xs font-semibold text-[#1a2433] shadow-sm transition hover:border-[#1f5fbf]/50 hover:bg-[#f7f9fc] disabled:opacity-50"
             >
               {loadingMore ? (
                 <>
-                  <svg className="h-3.5 w-3.5 animate-spin text-[#e8be6a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <svg className="h-3.5 w-3.5 animate-spin text-[#1f5fbf]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                   </svg>
                   <span>Loading older orders...</span>
                 </>
               ) : (
                 <>
-                  <svg className="h-3.5 w-3.5 text-[#c9993a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <svg className="h-3.5 w-3.5 text-[#1f5fbf]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <polyline points="6 9 12 15 18 9" />
                   </svg>
                   <span>Load More Orders</span>

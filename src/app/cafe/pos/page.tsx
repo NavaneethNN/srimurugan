@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
+import type { OrderStatusLog } from "@/lib/schema";
 import { useRouter } from "next/navigation";
 import { formatPrice } from "@/lib/foodMenu";
-import type { OrderStatusLog } from "@/lib/schema";
 import KitchenOrderTicketModal, { KotOrder } from "@/components/KitchenOrderTicket";
+import Icon from "@/components/Icon";
 
 type Order = {
   id: number;
@@ -20,78 +22,48 @@ type Order = {
   cancelledBy?: string | null;
   cancelledAt?: string | null;
   statusLogs?: OrderStatusLog[] | null;
+  vistaStatus?: "sending" | "sent" | "failed" | "check" | null;
+  vistaBookingId?: string | null;
+  vistaBookingNumber?: string | null;
+  vistaError?: string | null;
   createdAt: string;
 };
 
-type View = "all" | "pending" | "preparing";
+type Tab = "pending" | "preparing";
 
 function formatOrderTime(isoString: string): string {
   try {
-    return new Date(isoString).toLocaleTimeString("en-IN", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    });
+    return new Date(isoString).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
   } catch {
     return "";
   }
 }
 
-function getOrderTimeline(order: Order): OrderStatusLog[] {
-  if (Array.isArray(order.statusLogs) && order.statusLogs.length > 0) {
-    return order.statusLogs;
-  }
-  const events: OrderStatusLog[] = [
-    {
-      action: "placed",
-      status: "pending",
-      actorType: "customer",
-      actorName: order.customerName?.trim() || "Customer",
-      timestamp: order.createdAt,
-      note: `Order placed online · Delivering to ${order.seat}`,
-    },
-  ];
-  if (order.acceptedBy && order.acceptedAt) {
-    events.push({
-      action: "accepted",
-      status: "preparing",
-      actorType: "staff",
-      actorName: order.acceptedBy,
-      timestamp: order.acceptedAt,
-      note: `Accepted & prep started by ${order.acceptedBy}`,
-    });
-  }
-  if (order.completedBy && order.completedAt) {
-    events.push({
-      action: "completed",
-      status: "completed",
-      actorType: "staff",
-      actorName: order.completedBy,
-      timestamp: order.completedAt,
-      note: `Fulfilled & delivered by ${order.completedBy}`,
-    });
-  }
-  if (order.cancelledBy && order.cancelledAt) {
-    events.push({
-      action: "cancelled",
-      status: "cancelled",
-      actorType: "staff",
-      actorName: order.cancelledBy,
-      timestamp: order.cancelledAt,
-      note: `Cancelled by ${order.cancelledBy}`,
-    });
-  }
-  return events;
+function minutesSince(isoString: string | null | undefined, now: number) {
+  if (!isoString || !now) return 0;
+  return Math.max(0, Math.floor((now - new Date(isoString).getTime()) / 60_000));
 }
+
+// Waiting-time colour: fine → getting late → late. Staff read the colour, not the number.
+function waitTone(minutes: number) {
+  if (minutes >= 10) return "border-red-300 bg-red-50 text-red-700";
+  if (minutes >= 5) return "border-amber-300 bg-amber-50 text-amber-800";
+  return "border-[#dde3ea] bg-[#f7f9fc] text-[#4a5568]";
+}
+
+const SOUND_PREF_KEY = "cafe_pos_sound";
+const REMINDER_MS = 6_000;
+
+type AudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
 export default function CafePOSPage() {
   const router = useRouter();
   const [orders, setOrders] = useState<Order[]>([]);
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [, setCounts] = useState<Record<string, number>>({});
   const [noticeId, setNoticeId] = useState<number | null>(null);
-  const [view, setView] = useState<View>("all");
-  const [search, setSearch] = useState("");
+  const [tab, setTab] = useState<Tab>("pending");
+  const [confirmDeliverId, setConfirmDeliverId] = useState<number | null>(null);
+  const [now, setNow] = useState(0);
   const [user, setUser] = useState<{ id: number; name: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<number | null>(null);
@@ -100,20 +72,26 @@ export default function CafePOSPage() {
   const [hasMore, setHasMore] = useState(false);
   const [printOrder, setPrintOrder] = useState<KotOrder | null>(null);
   const [printedOrderIds, setPrintedOrderIds] = useState<Set<number>>(new Set());
-  const [mobileTab, setMobileTab] = useState<"queue" | "details">("queue");
+  const [soundOn, setSoundOn] = useState(true);
+  const [audioReady, setAudioReady] = useState(false);
+  const [vistaRetryId, setVistaRetryId] = useState<number | null>(null);
+  const audioCtx = useRef<AudioContext | null>(null);
+  const prevPendingCount = useRef(0);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("cafe_kot_printed_order_ids");
-      if (raw) {
-        const arr = JSON.parse(raw);
-        if (Array.isArray(arr)) {
-          setPrintedOrderIds(new Set(arr));
+    // Deferred so state is set from a callback (not synchronously in the effect body).
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = localStorage.getItem("cafe_kot_printed_order_ids");
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) setPrintedOrderIds(new Set(arr));
         }
+      } catch {
+        /* optional */
       }
-    } catch {
-      /* optional */
-    }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const handleTogglePrinted = useCallback((orderId: number, printed: boolean) => {
@@ -232,8 +210,9 @@ export default function CafePOSPage() {
       void checkSession();
       void loadOrders();
     }, 0);
+    // Keep polling even when the tab is hidden so the new-order alert still fires.
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void loadOrders();
+      void loadOrders();
     }, 3_000);
     const onVisible = () => {
       if (document.visibilityState === "visible") void loadOrders();
@@ -247,20 +226,27 @@ export default function CafePOSPage() {
     };
   }, [loadOrders, router]);
 
-  const selectedOrder = orders.find((order) => order.id === selectedId) || null;
   const noticeOrder = orders.find((order) => order.id === noticeId) || null;
-  const visibleOrders = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return orders.filter(
-      (order) =>
-        (view === "all" || order.status === view) &&
-        (!term ||
-          String(order.id).includes(term) ||
-          order.seat.toLowerCase().includes(term) ||
-          order.customerName?.toLowerCase().includes(term) ||
-          order.acceptedBy?.toLowerCase().includes(term))
-    );
-  }, [orders, view, search]);
+  const newOrders = useMemo(() => orders.filter((order) => order.status === "pending").sort((x, y) => x.id - y.id), [orders]);
+  const preparingOrders = useMemo(() => orders.filter((order) => order.status === "preparing").sort((x, y) => x.id - y.id), [orders]);
+
+  // Clock for the header and the "waiting N min" badges.
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const first = window.setTimeout(tick, 0);
+    const timer = window.setInterval(tick, 15_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  // A "Delivered?" confirmation that is not answered goes back to normal after a few seconds.
+  useEffect(() => {
+    if (confirmDeliverId === null) return;
+    const timer = window.setTimeout(() => setConfirmDeliverId(null), 6_000);
+    return () => window.clearTimeout(timer);
+  }, [confirmDeliverId]);
 
   function dismissNotice() {
     activeNoticeId.current = null;
@@ -268,17 +254,7 @@ export default function CafePOSPage() {
     showNextNotice(orders);
   }
 
-  async function updateStatus(order: Order, next: "preparing" | "completed" | "cancelled") {
-    if (next === "cancelled" && order.status === "completed") {
-      setError(`Order #${order.id} has already been delivered and cannot be cancelled.`);
-      return;
-    }
-    if (
-      next === "cancelled" &&
-      !window.confirm(`Cancel order #${order.id}? The customer will see this status.`)
-    ) {
-      return;
-    }
+  async function updateStatus(order: Order, next: "preparing" | "completed") {
     setSavingId(order.id);
     setError("");
     try {
@@ -290,11 +266,9 @@ export default function CafePOSPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to update order.");
       setOrders((current) => current.map((item) => (item.id === order.id ? data.order : item)));
-      if (next === "preparing") {
-        setPrintOrder(data.order);
-        handleTogglePrinted(order.id, true);
-      }
-      if (next === "completed" || next === "cancelled") setSelectedId(null);
+      // Open the ticket right away; it only counts as printed once Print is actually pressed.
+      if (next === "preparing") setPrintOrder(data.order);
+      setConfirmDeliverId(null);
       if (activeNoticeId.current === order.id) dismissNotice();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to update order.");
@@ -303,617 +277,465 @@ export default function CafePOSPage() {
     }
   }
 
+  async function retryVista(order: Order) {
+    setVistaRetryId(order.id);
+    setError("");
+    try {
+      const response = await fetch(`/api/cafe/food-orders/${order.id}/vista`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "Could not send to Vista.");
+      await loadOrders();
+    } catch (cause) {
+      setError(`Order #${order.id}: ${cause instanceof Error ? cause.message : "Could not send to Vista."}`);
+    } finally {
+      setVistaRetryId(null);
+    }
+  }
+
+  function vistaBlock(order: Order) {
+    if (!order.vistaStatus && !order.vistaBookingId) return null;
+    if (order.vistaBookingId) {
+      return (
+        <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-md border-2 border-[#1a2433] bg-[#1a2433] px-3 py-2 text-white">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-white/70">Vista booking ID</p>
+            <p className="break-all font-mono text-2xl font-bold leading-tight tracking-wider">{order.vistaBookingId}</p>
+            {order.vistaBookingNumber && order.vistaBookingNumber !== order.vistaBookingId && (
+              <p className="text-xs text-white/70">Booking no. <span className="font-mono font-semibold text-white">{order.vistaBookingNumber}</span></p>
+            )}
+          </div>
+          <p className="shrink-0 text-right text-xs text-white/70">Bill this in<br />Vista POS</p>
+        </div>
+      );
+    }
+    if (order.vistaStatus === "sending") {
+      return <p className="mx-4 mt-3 rounded-md border border-[#dde3ea] bg-[#f7f9fc] px-3 py-2 text-sm font-semibold text-[#4a5568]">Sending to Vista…</p>;
+    }
+    if (order.vistaStatus === "check") {
+      return (
+        <p className="mx-4 mt-3 rounded-md border-2 border-amber-400 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
+          Not sure if this reached Vista. Ask the manager to check Vista for &ldquo;Web #{order.id}&rdquo;.
+        </p>
+      );
+    }
+    return (
+      <div className="mx-4 mt-3 rounded-md border-2 border-rose-300 bg-rose-50 px-3 py-2">
+        <p className="text-sm font-bold text-rose-800">Not in Vista yet</p>
+        {order.vistaError && <p className="mt-0.5 text-sm text-rose-700">{order.vistaError}</p>}
+        <button
+          type="button"
+          onClick={() => void retryVista(order)}
+          disabled={vistaRetryId === order.id}
+          className="mt-2 inline-flex min-h-11 items-center rounded-md border-2 border-rose-300 bg-white px-4 text-base font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-60"
+        >
+          {vistaRetryId === order.id ? "Sending…" : "Send to Vista again"}
+        </button>
+      </div>
+    );
+  }
+
+  // ── New-order alert: chime + repeating reminder + tab-title flash while orders are waiting ──
+  const pendingCount = orders.filter((order) => order.status === "pending").length;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        if (localStorage.getItem(SOUND_PREF_KEY) === "off") setSoundOn(false);
+      } catch {
+        /* optional */
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Browsers only allow audio after a user gesture; unlock on the first tap/click/key press.
+  useEffect(() => {
+    function unlock() {
+      try {
+        const Ctor = window.AudioContext || (window as AudioWindow).webkitAudioContext;
+        if (!Ctor) return;
+        if (!audioCtx.current) audioCtx.current = new Ctor();
+        void audioCtx.current.resume().then(() => setAudioReady(audioCtx.current?.state === "running"));
+      } catch {
+        /* audio unsupported */
+      }
+    }
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
+  const playChime = useCallback(() => {
+    const ctx = audioCtx.current;
+    if (!ctx || ctx.state !== "running") return;
+    const start = ctx.currentTime;
+    // Two-tone "ding-dong" repeated twice so it is audible over cafe noise.
+    [880, 659, 880, 659].forEach((freq, index) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const at = start + index * 0.28;
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.5, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.26);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + 0.28);
+    });
+  }, []);
+
+  function toggleSound() {
+    const next = !soundOn;
+    setSoundOn(next);
+    try {
+      localStorage.setItem(SOUND_PREF_KEY, next ? "on" : "off");
+    } catch {
+      /* optional */
+    }
+  }
+
+  // Chime immediately when a new order arrives, then remind every few seconds until all are accepted.
+  useEffect(() => {
+    const increased = pendingCount > prevPendingCount.current;
+    prevPendingCount.current = pendingCount;
+    if (!soundOn || pendingCount === 0) return;
+    if (increased) playChime();
+    const timer = window.setInterval(playChime, REMINDER_MS);
+    return () => window.clearInterval(timer);
+  }, [pendingCount, soundOn, audioReady, playChime]);
+
+  // Flash the tab title so staff notice a new order even when this tab is in the background.
+  useEffect(() => {
+    const original = "Cafe Terminal";
+    if (pendingCount === 0) {
+      document.title = original;
+      return;
+    }
+    let flip = false;
+    const timer = window.setInterval(() => {
+      flip = !flip;
+      document.title = flip ? `(${pendingCount}) NEW ORDER` : original;
+    }, 1_000);
+    return () => {
+      window.clearInterval(timer);
+      document.title = original;
+    };
+  }, [pendingCount]);
+
   async function logout() {
     await fetch("/api/cafe/auth", { method: "DELETE" });
     router.replace("/cafe/login");
   }
 
-  return (
-    <main className="flex min-h-screen flex-col bg-[#080808] text-[#f4efe8]">
-      {/* Header */}
-      <header className="border-b border-[#222018] bg-[#111010]/90 px-4 py-3 sm:px-6">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-xs font-bold uppercase tracking-[.18em] text-[#c9993a]">
-                Sri Murugan Cinema
-              </span>
-              <span className="font-dancing text-sm text-[#e8be6a]">Concessions POS</span>
-            </div>
-            <h1 className="text-lg font-bold text-[#f4efe8]">Cafe Terminal</h1>
+  const clock = now
+    ? new Date(now).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })
+    : "";
+
+  function orderCard(order: Order) {
+    const isNew = order.status === "pending";
+    const saving = savingId === order.id;
+    const waited = minutesSince(isNew ? order.createdAt : order.acceptedAt || order.createdAt, now);
+    const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
+    const confirming = confirmDeliverId === order.id;
+
+    return (
+      <article
+        key={order.id}
+        className={`overflow-hidden rounded-lg border-2 bg-white shadow-sm ${
+          isNew ? "border-amber-400" : "border-[#1f5fbf]/40"
+        }`}
+      >
+        {/* Seat + order number + waiting time */}
+        <div className="flex items-start justify-between gap-3 px-4 pt-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-[#4a5568]">Seat</p>
+            <p className="break-words text-3xl font-bold leading-none text-[#1a2433] sm:text-4xl">{order.seat}</p>
           </div>
-          <div className="flex items-center gap-3 text-sm">
-            <div className="flex items-center gap-2 rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-1.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              <span className="text-xs font-semibold text-[#f4efe8]">{user?.name || "Staff"}</span>
-            </div>
+          <div className="shrink-0 text-right">
+            <p className="text-lg font-bold text-[#1a2433]">#{order.id}</p>
+            <span className={`mt-1 inline-flex items-center gap-1 rounded-md border px-2 py-1 text-sm font-semibold ${waitTone(waited)}`}>
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
+              {waited < 1 ? "Just now" : `${waited} min`}
+            </span>
+          </div>
+        </div>
+
+        {/* Items — large and plain */}
+        <ul className="mx-4 mt-4 divide-y divide-[#dde3ea] rounded-md border border-[#dde3ea]">
+          {order.items.map((item, index) => (
+            <li key={`${item.name}-${index}`} className="flex items-center gap-3 px-3 py-2.5">
+              <span className="flex h-9 min-w-9 items-center justify-center rounded-md bg-[#1a2433] px-2 text-lg font-bold text-white">
+                {item.quantity}
+              </span>
+              <span className="min-w-0 text-lg font-semibold leading-tight text-[#1a2433]">
+                {item.name}
+                {item.variantName && item.variantName !== "Regular" && (
+                  <span className="ml-1.5 text-base font-medium text-[#4a5568]">({item.variantName})</span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+
+        <p className="mx-4 mt-2 text-sm text-[#4a5568]">
+          {itemCount} {itemCount === 1 ? "item" : "items"} · {order.customerName || "Guest"} · Paid {formatPrice(order.amountPaise)}
+          {!isNew && order.acceptedBy ? ` · Accepted by ${order.acceptedBy} at ${formatOrderTime(order.acceptedAt || order.createdAt)}` : ""}
+        </p>
+
+        {vistaBlock(order)}
+
+        {/* One big action */}
+        <div className="mt-4 border-t border-[#dde3ea] bg-[#f7f9fc] p-3">
+          {isNew ? (
             <button
               type="button"
-              onClick={() => void logout()}
-              className="min-h-9 rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 text-xs font-semibold text-[#b8b2aa] hover:border-rose-500/50 hover:bg-rose-950/20 hover:text-rose-300"
+              disabled={saving}
+              onClick={() => void updateStatus(order, "preparing")}
+              className="flex min-h-16 w-full items-center justify-center gap-3 rounded-lg bg-[#1f5fbf] px-4 text-xl font-bold text-white shadow-sm transition hover:bg-[#174a96] active:scale-[0.99] disabled:opacity-60"
             >
-              Sign out
+              <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+              {saving ? "Accepting…" : "Accept & Print"}
             </button>
+          ) : confirming ? (
+            <div className="space-y-2" role="group" aria-label={`Confirm delivery for seat ${order.seat}`}>
+              <p className="text-center text-base font-semibold text-[#1a2433]">Food given to seat {order.seat}?</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void updateStatus(order, "completed")}
+                  className="flex min-h-16 flex-[2] items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-xl font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  {saving ? "Saving…" : "Yes, delivered"}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setConfirmDeliverId(null)}
+                  className="min-h-16 flex-1 rounded-lg border-2 border-[#c9d2de] bg-white px-4 text-xl font-bold text-[#4a5568] hover:bg-[#eef1f5]"
+                >
+                  No
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeliverId(order.id)}
+                className="flex min-h-16 flex-1 items-center justify-center gap-3 rounded-lg bg-emerald-600 px-4 text-xl font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]"
+              >
+                <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                  <polyline points="22 4 12 14.01 9 11.01" />
+                </svg>
+                Delivered
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrintOrder(order)}
+                aria-label={`Print ticket again for order ${order.id}`}
+                className="flex min-h-16 w-20 flex-col items-center justify-center rounded-lg border-2 border-[#c9d2de] bg-white text-sm font-semibold text-[#4a5568] hover:bg-[#eef1f5]"
+              >
+                <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <polyline points="6 9 6 2 18 2 18 9" />
+                  <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                  <rect x="6" y="14" width="12" height="8" />
+                </svg>
+                Print
+              </button>
+            </div>
+          )}
+        </div>
+      </article>
+    );
+  }
+
+  function column(kind: Tab) {
+    const isNew = kind === "pending";
+    const list = isNew ? newOrders : preparingOrders;
+    return (
+      <section
+        aria-label={isNew ? "New orders" : "Preparing orders"}
+        className={`${tab === kind ? "flex" : "hidden"} min-h-0 flex-col lg:flex`}
+      >
+        <header className={`flex items-center gap-3 rounded-t-lg border-b-4 bg-white px-4 py-3 ${isNew ? "border-amber-400" : "border-[#1f5fbf]"}`}>
+          <span className={`flex h-9 w-9 items-center justify-center rounded-full text-lg font-bold text-white ${isNew ? "bg-amber-500" : "bg-[#1f5fbf]"}`}>
+            {isNew ? "1" : "2"}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-xl font-bold text-[#1a2433]">{isNew ? "New orders" : "Preparing"}</h2>
+            <p className="text-sm text-[#4a5568]">{isNew ? "Tap Accept & Print, then make the food" : "Tap Delivered after giving food to the seat"}</p>
           </div>
+          <span className={`rounded-lg px-3 py-1 text-2xl font-bold tabular-nums ${isNew ? "bg-amber-100 text-amber-800" : "bg-[#1f5fbf]/10 text-[#1f5fbf]"}`}>
+            {list.length}
+          </span>
+        </header>
+        <div className="flex-1 space-y-4 rounded-b-lg bg-[#e4e9f0] p-3 sm:p-4">
+          {loading && orders.length === 0 ? (
+            <p className="py-16 text-center text-lg text-[#4a5568]">Loading orders…</p>
+          ) : list.length ? (
+            list.map(orderCard)
+          ) : (
+            <div className="flex flex-col items-center justify-center py-16 text-center">
+              <span className="flex h-16 w-16 items-center justify-center rounded-full bg-white text-[#8a96a8] shadow-sm">
+                <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  {isNew ? (
+                    <>
+                      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                    </>
+                  ) : (
+                    <polyline points="20 6 9 17 4 12" />
+                  )}
+                </svg>
+              </span>
+              <p className="mt-3 text-lg font-semibold text-[#1a2433]">{isNew ? "No new orders" : "Nothing to deliver"}</p>
+              <p className="mt-1 text-base text-[#4a5568]">{isNew ? "You will hear a sound when an order comes." : "Accepted orders will show here."}</p>
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <main className="flex min-h-screen flex-col bg-[#eef1f5] text-[#1a2433]">
+      {/* Header */}
+      <header className="sticky top-0 z-30 border-b border-[#dde3ea] bg-white">
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-[#1a2433] p-1.5">
+            <Image src="/logo.png" alt="" width={36} height={36} className="h-full w-auto object-contain" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-xl font-bold leading-tight text-[#1a2433]">Cafe Orders</h1>
+            <p className="flex items-center gap-1.5 whitespace-nowrap text-sm text-[#4a5568]">
+              {error ? (
+                <><span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Offline – retrying</>
+              ) : (
+                <><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" /> Live<span className="hidden sm:inline">{updatedAt ? ` · updated ${formatOrderTime(updatedAt.toISOString())}` : ""}</span></>
+              )}
+            </p>
+          </div>
+          {clock && <span className="hidden text-2xl font-bold tabular-nums text-[#1a2433] sm:block">{clock}</span>}
+          <span className="hidden items-center gap-2 rounded-md border border-[#dde3ea] bg-[#f7f9fc] px-3 py-2 text-base font-semibold text-[#1a2433] md:inline-flex">
+            <svg className="h-5 w-5 text-[#4a5568]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+            {user?.name || "Staff"}
+          </span>
+          <button
+            type="button"
+            onClick={toggleSound}
+            aria-pressed={soundOn}
+            aria-label={soundOn ? "Sound on" : "Sound off"}
+            className={`inline-flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-md border-2 px-3 text-base font-semibold ${
+              soundOn ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-red-300 bg-red-50 text-red-700"
+            }`}
+          >
+            <Icon name={soundOn ? "bell" : "bellOff"} className="h-5 w-5" />
+            <span className="hidden sm:inline">{soundOn ? "Sound on" : "Sound off"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="inline-flex min-h-12 items-center rounded-md border-2 border-[#c9d2de] bg-white px-3 text-base font-semibold text-[#4a5568] hover:bg-[#eef1f5]"
+          >
+            Sign out
+          </button>
         </div>
       </header>
 
-      <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6">
-        {/* Status Counters & Refresh Bar */}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-2">
-            <span className="inline-flex items-center gap-2 rounded-xl border border-[#c9993a]/40 bg-[#c9993a]/10 px-3 py-2 text-xs font-bold text-[#e8be6a]">
-              <span className="h-2 w-2 rounded-full bg-[#e8be6a] animate-pulse" />
-              <strong className="text-sm tabular-nums text-white">{counts.pending || 0}</strong> New Orders
-            </span>
-            <span className="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-300">
-              <span className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" />
-              <strong className="text-sm tabular-nums text-white">{counts.preparing || 0}</strong> Preparing
-            </span>
-          </div>
+      {soundOn && !audioReady && (
+        // Floats over the page so it can disappear on the first tap without moving the buttons under the finger.
+        <button
+          type="button"
+          className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-xl items-center justify-center gap-2 rounded-lg border-2 border-amber-400 bg-amber-100 px-4 py-4 text-center text-lg font-bold text-amber-900 shadow-xl"
+        >
+          <Icon name="bell" className="h-6 w-6" />
+          Tap here to turn on the new-order sound
+        </button>
+      )}
 
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-[#b8b2aa]">
-              {updatedAt ? `Synced ${formatOrderTime(updatedAt.toISOString())}` : ""}
-            </span>
-            <button
-              type="button"
-              onClick={() => void loadOrders()}
-              className="min-h-9 rounded-xl border border-[#2c2820] bg-[#111010] px-3.5 text-xs font-semibold text-[#f4efe8] hover:border-[#c9993a]/50 hover:bg-[#161410]"
-            >
-              Refresh
-            </button>
-          </div>
-        </div>
+      {error && (
+        <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-3 text-center text-base font-semibold text-red-700">
+          {error}
+        </p>
+      )}
 
-        {error && (
-          <p
-            role="alert"
-            className="mb-4 rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
-          >
-            {error}
-          </p>
-        )}
-
-        {hasMore && (
-          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-[#c9993a]/40 bg-[#c9993a]/10 px-4 py-3 text-xs text-[#e8be6a]">
-            <span>More than 100 active orders — showing oldest first.</span>
-            <button
-              type="button"
-              onClick={() => void loadOrders(orders[orders.length - 1]?.id)}
-              className="min-h-8 rounded-lg border border-[#c9993a] bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] px-3 text-xs font-bold text-[#080808]"
-            >
-              Load more
-            </button>
-          </div>
-        )}
-
-        {/* Mobile View Switcher (Visible on < lg) */}
-        <div className="mb-4 flex lg:hidden gap-1.5 rounded-xl border border-[#222018] bg-[#111010] p-1.5" role="tablist">
+      {hasMore && (
+        <div className="flex items-center justify-center gap-3 border-b border-[#dde3ea] bg-white px-4 py-2 text-base text-[#4a5568]">
+          More than 100 orders are open. Showing the oldest first.
           <button
             type="button"
-            role="tab"
-            aria-selected={mobileTab === "queue"}
-            onClick={() => setMobileTab("queue")}
-            className={`flex-1 min-h-10 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-              mobileTab === "queue"
-                ? "bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] text-[#080808] shadow-sm"
-                : "text-[#b8b2aa] hover:text-white"
-            }`}
+            onClick={() => void loadOrders(orders[orders.length - 1]?.id)}
+            className="min-h-10 rounded-md bg-[#1f5fbf] px-4 font-semibold text-white"
           >
-            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect width="18" height="18" x="3" y="3" rx="2" />
-              <line x1="8" x2="16" y1="8" y2="8" />
-              <line x1="8" x2="16" y1="12" y2="12" />
-              <line x1="8" x2="13" y1="16" y2="16" />
-            </svg>
-            <span>Orders Queue ({visibleOrders.length})</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === "details"}
-            onClick={() => setMobileTab("details")}
-            className={`flex-1 min-h-10 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-              mobileTab === "details"
-                ? "bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] text-[#080808] shadow-sm"
-                : "text-[#b8b2aa] hover:text-white"
-            }`}
-          >
-            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-              <line x1="16" y1="13" x2="8" y2="13" />
-              <line x1="16" y1="17" x2="8" y2="17" />
-            </svg>
-            <span>{selectedOrder ? `Order #${selectedOrder.id}` : "Order Details"}</span>
+            Show more
           </button>
         </div>
+      )}
 
-        {/* 2-Column POS Layout */}
-        <div className="grid min-h-[68vh] gap-4 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)]">
-          {/* Left Panel: Active Queue */}
-          <section
-            aria-label="Active orders"
-            className={`flex-col overflow-hidden rounded-2xl border border-[#222018] bg-[#111010] ${
-              mobileTab === "details" ? "hidden lg:flex" : "flex"
-            }`}
-          >
-            <div className="border-b border-[#222018] p-3.5">
-              <div className="flex gap-1.5">
-                {(["all", "pending", "preparing"] as View[]).map((item) => (
-                  <button
-                    type="button"
-                    key={item}
-                    onClick={() => setView(item)}
-                    aria-pressed={view === item}
-                    className={`min-h-9 flex-1 rounded-xl px-2 text-xs font-bold uppercase tracking-wider transition ${
-                      view === item
-                        ? "bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] text-[#080808] shadow-sm"
-                        : "border border-[#2c2820] bg-[#161410] text-[#b8b2aa] hover:text-white"
-                    }`}
-                  >
-                    {item === "pending" ? "New" : item}
-                  </button>
-                ))}
-              </div>
-
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search order #, seat, or staff..."
-                className="mt-3 h-10 w-full rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 text-xs text-[#f4efe8] placeholder-[#7d7871] outline-none transition focus:border-[#c9993a]"
-              />
-            </div>
-
-            {loading && orders.length === 0 ? (
-              <p className="p-8 text-center text-sm text-[#b8b2aa]">Loading orders…</p>
-            ) : visibleOrders.length ? (
-              <div className="max-h-[70vh] divide-y divide-[#222018] overflow-y-auto">
-                {visibleOrders.map((order) => {
-                  const isSelected = selectedId === order.id;
-                  const isPending = order.status === "pending";
-
-                  return (
-                    <button
-                      type="button"
-                      key={order.id}
-                      onClick={() => {
-                        setSelectedId(order.id);
-                        setMobileTab("details");
-                      }}
-                      aria-pressed={isSelected}
-                      className={`w-full p-3.5 sm:p-4 text-left transition hover:bg-[#161410] ${
-                        isSelected ? "bg-[#161410] ring-1 ring-inset ring-[#c9993a]/40" : ""
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-[#f4efe8]">
-                          #{order.id} · <span className="text-[#e8be6a]">{order.seat}</span>
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                            isPending
-                              ? "border border-[#c9993a]/40 bg-[#c9993a]/15 text-[#e8be6a]"
-                              : "border border-sky-500/40 bg-sky-500/15 text-sky-300"
-                          }`}
-                        >
-                          {isPending ? "New" : "Preparing"}
-                        </span>
-                      </div>
-
-                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-xs text-[#b8b2aa]">
-                        <span>{order.customerName || "Guest"}</span>
-                        <span className="font-bold text-[#e8be6a]">{formatPrice(order.amountPaise)}</span>
-                      </div>
-
-                      {/* Staff Handling Tag & KOT Print Status */}
-                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[#1e1c16]">
-                        {order.acceptedBy ? (
-                          <div className="flex items-center gap-1.5 text-[11px] text-sky-300">
-                            <svg className="h-3 w-3 shrink-0 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                              <circle cx="12" cy="7" r="4" />
-                            </svg>
-                            <span>Prep: <strong className="text-white">{order.acceptedBy}</strong></span>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-[#7d7871]">Awaiting prep</span>
-                        )}
-
-                        <div className="flex items-center gap-1.5">
-                          {printedOrderIds.has(order.id) ? (
-                            <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                              <span>KOT Printed</span>
-                            </span>
-                          ) : (
-                            order.status === "preparing" && (
-                              <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                                <span>KOT Pending</span>
-                              </span>
-                            )
-                          )}
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPrintOrder(order);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.stopPropagation();
-                                setPrintOrder(order);
-                              }
-                            }}
-                            title="Print Kitchen Order Ticket"
-                            className="inline-flex items-center justify-center rounded-lg border border-[#2c2820] bg-[#161410] p-1.5 text-[#b8b2aa] hover:border-[#c9993a] hover:text-[#e8be6a] transition cursor-pointer"
-                          >
-                            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <polyline points="6 9 6 2 18 2 18 9" />
-                              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-                              <rect x="6" y="14" width="12" height="8" />
-                            </svg>
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="p-8 text-center text-xs text-[#b8b2aa]">No orders in this view.</p>
-            )}
-          </section>
-
-          {/* Right Panel: Selected Order Details */}
-          <section
-            aria-label="Selected order"
-            className={`flex-col justify-between rounded-2xl border border-[#222018] bg-[#111010] p-4 sm:p-6 ${
-              mobileTab === "queue" ? "hidden lg:flex" : "flex"
-            }`}
-          >
-            {selectedOrder ? (
-              <div className="space-y-6">
-                {/* Mobile Back Button */}
-                <div className="flex lg:hidden items-center justify-between border-b border-[#222018] pb-3">
-                  <button
-                    type="button"
-                    onClick={() => setMobileTab("queue")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#2c2820] bg-[#161410] px-3 py-1.5 text-xs font-bold text-[#e8be6a] hover:text-white transition"
-                  >
-                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <path d="M19 12H5M12 19l-7-7 7-7" />
-                    </svg>
-                    <span>Back to Queue</span>
-                  </button>
-                  <span className="text-[11px] text-[#b8b2aa] font-mono">#{selectedOrder.id}</span>
-                </div>
-
-                {/* Header details */}
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#222018] pb-5">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-[#e8be6a]">
-                        Order #{selectedOrder.id}
-                      </span>
-                      <span className="text-xs text-[#b8b2aa]">
-                        • {formatOrderTime(selectedOrder.createdAt)}
-                      </span>
-                    </div>
-                    <h2 className="mt-1 text-2xl font-bold text-[#f4efe8]">
-                      {selectedOrder.seat}
-                    </h2>
-                    <p className="mt-1 text-xs text-[#b8b2aa]">
-                      Guest Customer:{" "}
-                      <strong className="text-white">
-                        {selectedOrder.customerName || "Guest"}
-                      </strong>
-                    </p>
-                  </div>
-
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider ${
-                      selectedOrder.status === "pending"
-                        ? "border border-[#c9993a]/40 bg-[#c9993a]/15 text-[#e8be6a]"
-                        : selectedOrder.status === "preparing"
-                        ? "border border-sky-500/40 bg-sky-500/15 text-sky-300"
-                        : "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                    }`}
-                  >
-                    {selectedOrder.status}
-                  </span>
-                </div>
-
-                {/* Staff Handling Status Banner */}
-                <div className="rounded-xl border border-[#2c2820] bg-[#161410] p-3.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#b8b2aa]">
-                    Staff Handling Status
-                  </p>
-                  <div className="mt-2 flex flex-wrap items-center gap-2.5 text-xs">
-                    {selectedOrder.acceptedBy ? (
-                      <div className="flex items-center gap-2 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-sky-200">
-                        <svg className="h-3.5 w-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                          <circle cx="12" cy="7" r="4" />
-                        </svg>
-                        <span>
-                          Accepted by Staff: <strong className="font-bold text-white text-sm">{selectedOrder.acceptedBy}</strong>
-                          {selectedOrder.acceptedAt && (
-                            <span className="text-sky-300/80 text-[11px] ml-1.5">• {formatOrderTime(selectedOrder.acceptedAt)}</span>
-                          )}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1.5 rounded-lg border border-[#c9993a]/30 bg-[#c9993a]/10 px-2.5 py-1 text-[#e8be6a]">
-                        <svg className="h-3.5 w-3.5 text-[#c9993a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <circle cx="12" cy="12" r="10" />
-                          <polyline points="12 6 12 12 16 14" />
-                        </svg>
-                        <span>Awaiting staff acceptance</span>
-                      </div>
-                    )}
-
-                    {selectedOrder.completedBy && (
-                      <div className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-emerald-200">
-                        <svg className="h-3.5 w-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                        <span>
-                          Delivered by Staff: <strong className="font-bold text-white text-sm">{selectedOrder.completedBy}</strong>
-                          {selectedOrder.completedAt && (
-                            <span className="text-emerald-300/80 text-[11px] ml-1.5">• {formatOrderTime(selectedOrder.completedAt)}</span>
-                          )}
-                        </span>
-                      </div>
-                    )}
-
-                    {selectedOrder.cancelledBy && (
-                      <div className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-rose-200">
-                        <svg className="h-3.5 w-3.5 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <circle cx="12" cy="12" r="10" />
-                          <line x1="15" y1="9" x2="9" y2="15" />
-                          <line x1="9" y1="9" x2="15" y2="15" />
-                        </svg>
-                        <span>
-                          Cancelled by: <strong className="font-bold text-white text-sm">{selectedOrder.cancelledBy}</strong>
-                          {selectedOrder.cancelledAt && (
-                            <span className="text-rose-300/80 text-[11px] ml-1.5">• {formatOrderTime(selectedOrder.cancelledAt)}</span>
-                          )}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Items list */}
-                <div>
-                  <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[#b8b2aa]">
-                    Items in this Order ({selectedOrder.items.reduce((s, i) => s + i.quantity, 0)})
-                  </h3>
-                  <div className="divide-y divide-[#222018] rounded-xl border border-[#222018] bg-[#161410]">
-                    {selectedOrder.items.map((item, index) => (
-                      <div
-                        key={`${item.name}-${index}`}
-                        className="flex items-center justify-between p-3 text-xs"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-5 w-5 items-center justify-center rounded-lg bg-[#c9993a]/20 font-bold text-[#e8be6a]">
-                            {item.quantity}×
-                          </span>
-                          <span className="font-semibold text-white">{item.name}</span>
-                          {item.variantName && (
-                            <span className="rounded-md border border-[#2c2820] bg-[#111010] px-1.5 py-0.5 text-[10px] text-[#b8b2aa]">
-                              {item.variantName}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Total */}
-                <div className="flex items-center justify-between rounded-xl border border-[#2c2820] bg-[#161410] p-3.5">
-                  <span className="text-xs text-[#b8b2aa]">Total Paid (Online)</span>
-                  <strong className="text-lg font-bold text-[#e8be6a]">
-                    {formatPrice(selectedOrder.amountPaise)}
-                  </strong>
-                </div>
-
-                {/* Order History Logs / Staff Activity */}
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#b8b2aa]">
-                      Order History Logs &amp; Staff Attribution
-                    </h3>
-                    <span className="text-[10px] text-[#7d7871]">Chronological audit</span>
-                  </div>
-                  <div className="space-y-2 rounded-xl border border-[#222018] bg-[#0c0a08] p-3 text-xs">
-                    {getOrderTimeline(selectedOrder).map((log, idx) => {
-                      const isAccepted = log.action === "accepted";
-                      const isCompleted = log.action === "completed";
-                      const isCancelled = log.action === "cancelled";
-                      const isSeatUpdated = log.action === "seat_updated";
-                      const isPlaced = log.action === "placed";
-
-                      const staffName =
-                        isAccepted
-                          ? log.actorName || selectedOrder.acceptedBy || "Staff"
-                          : isCompleted
-                          ? log.actorName || selectedOrder.completedBy || "Staff"
-                          : isCancelled
-                          ? log.actorName || selectedOrder.cancelledBy || "Staff"
-                          : log.actorName;
-
-                      return (
-                        <div
-                          key={idx}
-                          className="rounded-lg border border-[#1e1c16] bg-[#14120e] p-2.5 space-y-1.5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                                  isAccepted
-                                    ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
-                                    : isCompleted
-                                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                                    : isCancelled
-                                    ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
-                                    : isSeatUpdated
-                                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                                    : "bg-[#c9993a]/20 text-[#e8be6a] border border-[#c9993a]/40"
-                                }`}
-                              >
-                                {isPlaced
-                                  ? "Order Placed"
-                                  : isAccepted
-                                  ? "Order Accepted"
-                                  : isCompleted
-                                  ? "Delivered"
-                                  : isCancelled
-                                  ? "Cancelled"
-                                  : "Seat Updated"}
-                              </span>
-
-                              {/* Prominent Staff Badge */}
-                              {(isAccepted || isCompleted || isCancelled) && (
-                                <span className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-xs text-sky-200">
-                                  <svg className="h-3 w-3 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                                    <circle cx="12" cy="7" r="4" />
-                                  </svg>
-                                  <span>Staff: <strong className="font-bold text-white text-xs">{staffName}</strong></span>
-                                </span>
-                              )}
-
-                              {isPlaced && (
-                                <span className="inline-flex items-center gap-1 text-xs text-[#b8b2aa]">
-                                  Customer: <strong className="font-semibold text-white">{selectedOrder.customerName || "Customer"}</strong>
-                                </span>
-                              )}
-                            </div>
-
-                            <span className="text-[11px] font-mono text-[#b8b2aa] shrink-0">
-                              {formatOrderTime(log.timestamp)}
-                            </span>
-                          </div>
-
-                          {log.note && (
-                            <p className="text-[11px] text-[#b8b2aa] pl-0.5 leading-relaxed">
-                              {log.note}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Action Buttons */}
-                <div className="flex flex-wrap gap-2.5 border-t border-[#222018] pt-4">
-                  {selectedOrder.status === "pending" && (
-                    <button
-                      type="button"
-                      disabled={savingId === selectedOrder.id}
-                      onClick={() => void updateStatus(selectedOrder, "preparing")}
-                      className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] px-5 text-xs font-black uppercase tracking-wider text-[#080808] shadow-md shadow-[#c9993a]/20 transition hover:brightness-110 active:scale-95 disabled:opacity-50"
-                    >
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                        <circle cx="12" cy="12" r="10" />
-                        <polyline points="12 6 12 12 16 14" />
-                      </svg>
-                      <span>
-                        {savingId === selectedOrder.id ? "Accepting…" : "Accept Order"}
-                      </span>
-                    </button>
-                  )}
-
-                  {selectedOrder.status === "preparing" && (
-                    <button
-                      type="button"
-                      disabled={savingId === selectedOrder.id}
-                      onClick={() => void updateStatus(selectedOrder, "completed")}
-                      className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 text-xs font-black uppercase tracking-wider text-black shadow-md shadow-emerald-500/20 transition hover:bg-emerald-400 active:scale-95 disabled:opacity-50"
-                    >
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                      <span>
-                        {savingId === selectedOrder.id ? "Saving…" : "Mark Delivered"}
-                      </span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setPrintOrder(selectedOrder)}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#2c2820] bg-[#161410] px-3.5 text-xs font-bold text-[#f4efe8] hover:border-[#c9993a] hover:text-[#e8be6a] transition"
-                  >
-                    <svg className="h-4 w-4 text-[#e8be6a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <polyline points="6 9 6 2 18 2 18 9" />
-                      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-                      <rect x="6" y="14" width="12" height="8" />
-                    </svg>
-                    <span>Print KOT</span>
-                    {printedOrderIds.has(selectedOrder.id) && (
-                      <span className="rounded bg-emerald-500/20 px-1 text-[10px] font-bold text-emerald-300">Printed</span>
-                    )}
-                  </button>
-
-                  {selectedOrder.status === "pending" && (
-                    <button
-                      type="button"
-                      disabled={savingId === selectedOrder.id}
-                      onClick={() => void updateStatus(selectedOrder, "cancelled")}
-                      className="min-h-11 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
-                    >
-                      Cancel Order
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="flex min-h-60 flex-col items-center justify-center text-center text-xs text-[#b8b2aa]">
-                <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl border border-[#2c2820] bg-[#161410] text-[#c9993a]">
-                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <rect x="2" y="3" width="20" height="14" rx="2" />
-                    <line x1="8" y1="21" x2="16" y2="21" />
-                    <line x1="12" y1="17" x2="12" y2="21" />
-                  </svg>
-                </div>
-                <p>Select an order from the queue on the left to inspect its details and take action.</p>
-              </div>
-            )}
-          </section>
-        </div>
+      {/* Small screens: two big tabs */}
+      <div className="grid grid-cols-2 gap-2 px-3 pt-3 lg:hidden" role="tablist">
+        {(["pending", "preparing"] as Tab[]).map((kind) => {
+          const active = tab === kind;
+          const count = kind === "pending" ? newOrders.length : preparingOrders.length;
+          return (
+            <button
+              key={kind}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(kind)}
+              className={`flex min-h-14 items-center justify-center gap-2 rounded-lg border-2 text-lg font-bold ${
+                active
+                  ? kind === "pending"
+                    ? "border-amber-400 bg-amber-400 text-[#1a2433]"
+                    : "border-[#1f5fbf] bg-[#1f5fbf] text-white"
+                  : "border-[#c9d2de] bg-white text-[#4a5568]"
+              }`}
+            >
+              {kind === "pending" ? "New" : "Preparing"}
+              <span className={`rounded-md px-2 tabular-nums ${active ? "bg-white/30" : "bg-[#eef1f5]"}`}>{count}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Floating Notice for new incoming orders */}
-      {noticeOrder && (
+      {/* Board: step 1 and step 2 side by side on big screens */}
+      <div className="grid flex-1 gap-4 p-3 sm:p-4 lg:grid-cols-2 lg:p-6">
+        {column("pending")}
+        {column("preparing")}
+      </div>
+
+      {/* New order alert (useful when looking at the Preparing tab) */}
+      {noticeOrder && tab !== "pending" && (
         <aside
           role="status"
-          className="fixed bottom-4 right-4 z-50 w-[min(calc(100vw-2rem),360px)] rounded-2xl border border-[#c9993a] bg-[#111010] p-4 shadow-2xl"
+          className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-xl rounded-lg border-2 border-amber-400 bg-white p-4 shadow-xl lg:hidden"
         >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[#e8be6a]">
-                New Cinema Seat Order
-              </p>
-              <p className="mt-1 text-base font-bold text-white">
-                #{noticeOrder.id} · {noticeOrder.seat}
-              </p>
-              <p className="mt-1 text-xs text-[#b8b2aa]">
-                {noticeOrder.customerName || "Guest"} · {formatPrice(noticeOrder.amountPaise)}
-              </p>
+          <div className="flex items-center gap-3">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700"><Icon name="bell" className="h-6 w-6" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-base font-bold text-amber-800">New order</p>
+              <p className="truncate text-2xl font-bold text-[#1a2433]">Seat {noticeOrder.seat}</p>
             </div>
             <button
               type="button"
               onClick={dismissNotice}
-              aria-label="Dismiss new order notice"
-              className="rounded p-1 text-lg text-[#b8b2aa] hover:text-white"
+              aria-label="Close"
+              className="flex h-12 w-12 items-center justify-center rounded-md text-3xl text-[#4a5568] hover:bg-[#eef1f5]"
             >
               ×
             </button>
@@ -921,17 +743,16 @@ export default function CafePOSPage() {
           <button
             type="button"
             onClick={() => {
-              setSelectedId(noticeOrder.id);
-              setMobileTab("details");
-              void updateStatus(noticeOrder, "preparing");
+              dismissNotice();
+              setTab("pending");
             }}
-            disabled={savingId === noticeOrder.id}
-            className="mt-4 min-h-10 w-full rounded-xl bg-gradient-to-r from-[#c9993a] via-[#e8be6a] to-[#c9993a] px-4 text-xs font-black uppercase tracking-wider text-[#080808] disabled:opacity-50"
+            className="mt-3 min-h-14 w-full rounded-lg bg-amber-400 text-xl font-bold text-[#1a2433]"
           >
-            {savingId === noticeOrder.id ? "Accepting…" : "Accept Order"}
+            Show new orders
           </button>
         </aside>
       )}
+
       {/* Kitchen Order Ticket (KOT) Print Modal */}
       {printOrder && (
         <KitchenOrderTicketModal

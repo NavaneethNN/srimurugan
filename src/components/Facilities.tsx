@@ -5,6 +5,7 @@ import Link from "next/link";
 import AOS from "aos";
 import "aos/dist/aos.css";
 import { useEffect } from "react";
+import Icon from "@/components/Icon";
 
 const features = [
   {
@@ -96,7 +97,7 @@ export default function Facilities() {
                       <path d="M9 2v19" />
                     </svg>
                     <span>Order to Seat</span>
-                    <span aria-hidden="true">→</span>
+                    <Icon name="arrowRight" className="h-4 w-4" />
                   </Link>
                 )}
               </div>

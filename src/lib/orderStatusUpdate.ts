@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { foodOrders, type OrderStatusLog } from "@/lib/schema";
 import { authenticatedCafeUser } from "@/lib/cafeSession";
@@ -7,7 +7,8 @@ import { verifyAdminSession } from "@/lib/adminSession";
 export const ORDER_TRANSITIONS: Record<string, string[]> = {
   preparing: ["pending"],
   completed: ["preparing"],
-  cancelled: ["pending"],
+  // Cancellation is an exceptional, admin-only action (refunds are handled manually by the theatre).
+  cancelled: ["pending", "preparing"],
 };
 
 export type OrderActor = {
@@ -96,6 +97,10 @@ export async function updateOrderStatus({
     !ORDER_TRANSITIONS[nextStatus]
   ) {
     return { error: "Invalid order or status transition.", status: 400 };
+  }
+
+  if (nextStatus === "cancelled" && actor.type !== "admin") {
+    return { error: "Only an admin can cancel an order. Cafe staff must accept every order.", status: 403 };
   }
 
   const db = getDb();

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import Icon from "@/components/Icon";
 
 interface Showtime {
   id: number;
@@ -289,7 +290,7 @@ export default function NowShowing() {
                       rel="noopener noreferrer"
                       className="inline-flex min-h-12 items-center justify-center gap-2 rounded bg-gold px-7 text-sm font-bold uppercase tracking-[0.12em] text-foreground shadow-[0_10px_30px_rgba(132,79,23,0.25)] transition hover:-translate-y-0.5 hover:bg-gold-dark"
                     >
-                      Book Tickets <span aria-hidden="true">↗</span>
+                      Book Tickets <Icon name="arrowUpRight" className="h-4 w-4" />
                     </Link>
                     <Link
                       href="/order-food"

@@ -5,7 +5,7 @@ import { foodOrders } from "@/lib/schema";
 import { confirmFoodPayment, foodOrderConfirmation } from "@/lib/foodPayment";
 import { fetchRazorpayOrderPayments, isCapturedFoodPayment, razorpayKeyId } from "@/lib/razorpay";
 import { readJsonBody, RequestTooLargeError } from "@/lib/requestBody";
-import { attachCustomerOrderSession } from "@/lib/customerOrderSession";
+import { attachCustomerOrderSession, CUSTOMER_ORDER_COOKIE } from "@/lib/customerOrderSession";
 
 export async function POST(request: NextRequest) {
   let body: unknown;
@@ -23,12 +23,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "This order was cancelled. Please start a fresh checkout.", cancelled: true }, { status: 410 });
     }
     if (order.paymentStatus === "paid") {
-      return attachCustomerOrderSession(NextResponse.json({ paymentStatus: "paid", ...foodOrderConfirmation(order) }, { headers: { "Cache-Control": "no-store" } }), order.id);
+      return attachCustomerOrderSession(NextResponse.json({ paymentStatus: "paid", ...foodOrderConfirmation(order) }, { headers: { "Cache-Control": "no-store" } }), order.id, request.cookies.get(CUSTOMER_ORDER_COOKIE)?.value);
     }
-    if (order.createdAt && Date.now() - new Date(order.createdAt).getTime() > 60 * 60 * 1000) {
-      return NextResponse.json({ error: "Checkout session has expired. Please start a fresh order.", expired: true }, { status: 410 });
-    }
+    const expired = !!order.createdAt && Date.now() - new Date(order.createdAt).getTime() > 60 * 60 * 1000;
+    const expiredResponse = () => NextResponse.json({ error: "Checkout session has expired. Please start a fresh order.", expired: true }, { status: 410 });
     if (!order.razorpayOrderId || !order.amountPaise) {
+      if (expired) return expiredResponse();
       if (order.paymentStatus === "create_failed") return NextResponse.json({ error: "Checkout can be retried." }, { status: 404 });
       return NextResponse.json({ error: "Checkout is being prepared. Please retry shortly." },
         { status: 202, headers: { "Retry-After": "2", "Cache-Control": "no-store" } });
@@ -48,10 +48,12 @@ export async function POST(request: NextRequest) {
     if (successful) {
       const confirmed = await confirmFoodPayment(order.id, order.razorpayOrderId, successful.id, order.amountPaise);
       if (confirmed) {
-        return attachCustomerOrderSession(NextResponse.json({ paymentStatus: "paid", ...foodOrderConfirmation(confirmed) }, { headers: { "Cache-Control": "no-store" } }), confirmed.id);
+        return attachCustomerOrderSession(NextResponse.json({ paymentStatus: "paid", ...foodOrderConfirmation(confirmed) }, { headers: { "Cache-Control": "no-store" } }), confirmed.id, request.cookies.get(CUSTOMER_ORDER_COOKIE)?.value);
       }
       return NextResponse.json({ error: "Payment confirmation is delayed. Please try again shortly." }, { status: 503 });
     }
+    // Only give up on an old checkout after confirming no payment was made for it (paid orders are never "expired").
+    if (expired) return expiredResponse();
     return NextResponse.json({
       paymentStatus: "created", orderId: order.id, razorpayOrderId: order.razorpayOrderId,
       keyId: razorpayKeyId(), amountPaise: order.amountPaise, currency: "INR",

@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq, gt } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { foodOrders } from "@/lib/schema";
-import { SEAT_EDIT_WINDOW_MS, verifySeatEditToken } from "@/lib/foodOrderEdit";
+import { SEAT_EDIT_WINDOW_LABEL, SEAT_EDIT_WINDOW_MS, verifySeatEditToken } from "@/lib/foodOrderEdit";
+import { normalizeSeat, seatError } from "@/lib/seat";
+import { resolveSeat } from "@/lib/seatLayoutStore";
 import { readJsonBody, RequestTooLargeError } from "@/lib/requestBody";
 
 export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -14,16 +16,20 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       { status: error instanceof RequestTooLargeError ? 413 : 400 });
   }
   const data = body as Record<string, unknown> | null;
-  const seat = typeof data?.seat === "string" ? data.seat.trim() : "";
+  let seat = typeof data?.seat === "string" ? normalizeSeat(data.seat) : "";
+  const invalidSeat = seatError(seat);
 
-  if (!Number.isSafeInteger(orderId) || orderId < 1 || !seat || seat.length > 120) {
-    return NextResponse.json({ error: "Enter a valid seat number." }, { status: 400 });
+  if (!Number.isSafeInteger(orderId) || orderId < 1 || invalidSeat) {
+    return NextResponse.json({ error: invalidSeat || "Enter a valid seat number." }, { status: 400 });
   }
   if (!verifySeatEditToken(data?.editToken, orderId)) {
-    return NextResponse.json({ error: `The ${SEAT_EDIT_WINDOW_MS / 1000}-second seat edit window has ended.` }, { status: 403 });
+    return NextResponse.json({ error: `The ${SEAT_EDIT_WINDOW_LABEL} seat change window has ended. Please ask the cafe staff to help with your seat.` }, { status: 403 });
   }
 
   try {
+    const seatMatch = await resolveSeat(seat);
+    if (!seatMatch.ok) return NextResponse.json({ error: seatMatch.error, seatInvalid: true }, { status: 400 });
+    seat = seatMatch.code;
     const db = getDb();
     const [existing] = await db
       .select()
@@ -39,7 +45,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
 
     if (!existing) {
       return NextResponse.json(
-        { error: `The ${SEAT_EDIT_WINDOW_MS / 1000}-second seat edit window has ended.` },
+        { error: `The ${SEAT_EDIT_WINDOW_LABEL} seat change window has ended. Please ask the cafe staff to help with your seat.` },
         { status: 403 }
       );
     }
@@ -108,7 +114,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       }
 
       return NextResponse.json(
-        { error: `The ${SEAT_EDIT_WINDOW_MS / 1000}-second seat edit window has ended.` },
+        { error: `The ${SEAT_EDIT_WINDOW_LABEL} seat change window has ended. Please ask the cafe staff to help with your seat.` },
         { status: 403 }
       );
     }

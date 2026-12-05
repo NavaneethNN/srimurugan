@@ -5,7 +5,7 @@ import { foodOrders } from "@/lib/schema";
 import { verifyRazorpaySignature } from "@/lib/razorpay";
 import { confirmFoodPayment, foodOrderConfirmation } from "@/lib/foodPayment";
 import { readJsonBody, RequestTooLargeError } from "@/lib/requestBody";
-import { attachCustomerOrderSession } from "@/lib/customerOrderSession";
+import { attachCustomerOrderSession, CUSTOMER_ORDER_COOKIE } from "@/lib/customerOrderSession";
 
 export async function POST(request: NextRequest) {
   let body: unknown;
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
     // Idempotency check first — if the order is already paid with the same payment ID, return
     // the confirmation immediately without requiring the signature again (handles browser-crash retries).
     if (order.paymentStatus === "paid" && order.razorpayPaymentId === paymentId) {
-      return attachCustomerOrderSession(NextResponse.json(foodOrderConfirmation(order), { headers: { "Cache-Control": "no-store" } }), order.id);
+      return attachCustomerOrderSession(NextResponse.json(foodOrderConfirmation(order), { headers: { "Cache-Control": "no-store" } }), order.id, request.cookies.get(CUSTOMER_ORDER_COOKIE)?.value);
     }
     if (order.paymentStatus === "paid" && order.razorpayPaymentId !== paymentId) {
       return NextResponse.json({ error: "This order has already been paid." }, { status: 409 });
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     if (!confirmed || !confirmed.paidAt) {
       return NextResponse.json({ error: "Payment was received, but the order could not be confirmed. Please contact the cinema with your payment ID." }, { status: 409 });
     }
-    return attachCustomerOrderSession(NextResponse.json(foodOrderConfirmation(confirmed), { headers: { "Cache-Control": "no-store" } }), confirmed.id);
+    return attachCustomerOrderSession(NextResponse.json(foodOrderConfirmation(confirmed), { headers: { "Cache-Control": "no-store" } }), confirmed.id, request.cookies.get(CUSTOMER_ORDER_COOKIE)?.value);
   } catch (error) {
     console.error("Food payment verification failed", error instanceof Error ? error.name : "UnknownError");
     return NextResponse.json({ error: "Payment confirmation is delayed. Please keep your payment ID and contact the cinema if your order does not appear." }, { status: 503 });

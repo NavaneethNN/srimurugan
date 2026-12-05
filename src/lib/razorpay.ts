@@ -8,6 +8,14 @@ export class RazorpayBusyError extends Error {
   }
 }
 
+// Razorpay rejected our API key pair (wrong/mixed test-live keys, regenerated secret, ...).
+// This is a server configuration problem, not something the customer can fix.
+export class RazorpayAuthError extends Error {
+  constructor() {
+    super("Online payments are temporarily unavailable. Please try again shortly or ask the cafe staff.");
+  }
+}
+
 function credentials() {
   const keyId = (process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_TEST_API_KEY)?.trim();
   const keySecret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_TEST_API_SECRET)?.trim();
@@ -34,6 +42,10 @@ async function requestRazorpay<T>(path: string, method = "GET", body?: object): 
   if (response.status === 429) {
     const seconds = Number(response.headers.get("retry-after"));
     throw new RazorpayBusyError(Number.isFinite(seconds) && seconds > 0 ? Math.min(30, Math.ceil(seconds)) : 3);
+  }
+  if (response.status === 401 || response.status === 403) {
+    console.error(`Razorpay rejected the API credentials (HTTP ${response.status}) on ${method} ${path}. Check RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET: both must be from the same mode (test or live), unquoted, and the server restarted after changes.`);
+    throw new RazorpayAuthError();
   }
   if (!response.ok) {
     console.error("Razorpay API request failed", method, path, response.status);

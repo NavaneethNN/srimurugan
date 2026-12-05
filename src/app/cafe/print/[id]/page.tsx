@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import KitchenOrderTicketModal, { KotOrder } from "@/components/KitchenOrderTicket";
+import Icon from "@/components/Icon";
 
 export default function CafePrintPage() {
   const params = useParams();
@@ -51,22 +52,23 @@ export default function CafePrintPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#080808] text-[#f4efe8]">
-        <p className="text-sm font-semibold text-[#b8b2aa]">Loading Kitchen Order Ticket…</p>
+      <div className="flex min-h-screen items-center justify-center bg-[#eef1f5] text-[#1a2433]">
+        <p className="text-sm font-semibold text-[#4a5568]">Loading Kitchen Order Ticket…</p>
       </div>
     );
   }
 
   if (error || !order) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#080808] p-4 text-[#f4efe8]">
-        <div className="w-full max-w-md rounded-2xl border border-[#2c2820] bg-[#111010] p-6 text-center">
-          <p className="text-sm font-semibold text-rose-300">{error || "Order not found."}</p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#eef1f5] p-4 text-[#1a2433]">
+        <div className="w-full max-w-md rounded-lg border border-[#c9d2de] bg-white p-6 text-center">
+          <p className="text-sm font-semibold text-rose-700">{error || "Order not found."}</p>
           <Link
             href="/cafe/pos"
-            className="mt-4 inline-flex min-h-10 items-center justify-center rounded-xl bg-[#c9993a] px-4 text-xs font-bold text-black"
+            className="mt-4 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md bg-[#1f5fbf] px-4 text-xs font-bold text-white"
           >
-            ← Return to Cafe POS
+            <Icon name="arrowLeft" className="h-3.5 w-3.5" />
+            Return to Cafe POS
           </Link>
         </div>
       </div>
@@ -74,7 +76,7 @@ export default function CafePrintPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#080808]">
+    <div className="min-h-screen bg-[#eef1f5]">
       <KitchenOrderTicketModal
         order={order}
         currentStaffName={staffUser?.name}

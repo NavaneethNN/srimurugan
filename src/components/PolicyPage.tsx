@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import Icon from "@/components/Icon";
 
 type Section = { title: string; content: ReactNode };
 
@@ -19,8 +20,9 @@ export default function PolicyPage({
       <Header />
       <main className="flex-1 bg-surface px-4 pb-20 pt-28 sm:px-6 sm:pt-32">
         <div className="mx-auto max-w-3xl">
-          <Link href="/order-food" className="text-sm font-semibold text-gold hover:text-gold">
-            ← Back to food orders
+          <Link href="/order-food" className="inline-flex items-center gap-1.5 text-sm font-semibold text-gold hover:text-gold-dark">
+            <Icon name="arrowLeft" className="h-4 w-4" />
+            Back to food orders
           </Link>
           <p className="mt-8 text-xs font-bold uppercase tracking-[0.2em] text-gold">Sri Murugan Cinema · Customer policies</p>
           <h1 className="mt-3 font-[family-name:var(--font-cormorant)] text-3xl xs:text-4xl sm:text-5xl lg:text-6xl font-semibold text-foreground break-words">
