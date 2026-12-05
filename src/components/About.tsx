@@ -39,7 +39,7 @@ const highlights = [
         <path d="M3 3v18h18M19 9l-5 5-4-4-3 3" />
       </svg>
     ),
-    text: "Committed to continuous growth with plans to expand by adding more screens in the near future.",
+    text: "Committed to continuous growth with a steady focus on bringing the latest in cinema technology to our audience.",
   },
 ];
 

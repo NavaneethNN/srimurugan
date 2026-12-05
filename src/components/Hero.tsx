@@ -1,65 +1,150 @@
 import Image from "next/image";
 import Link from "next/link";
 
+const BOOKING_URL =
+  "https://in.bookmyshow.com/cinemas/COIM/murugan-cinemas-ac-4k-atmos-thudiyalur/buytickets/MCTC/";
+
+const highlights = [
+  { value: "4K", label: "Barco Laser Projection" },
+  { value: "64", label: "Channel Dolby Atmos" },
+  { value: "AC", label: "Push-Back Seating" },
+  { value: "1971", label: "Serving Coimbatore" },
+];
+
+const info = [
+  {
+    label: "Location",
+    value: "Mettupalayam Road, Thudiyalur",
+    icon: (
+      <>
+        <path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z" />
+        <circle cx="12" cy="10" r="2.5" />
+      </>
+    ),
+  },
+  {
+    label: "Open Daily",
+    value: "10:00 AM – 10:00 PM",
+    icon: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </>
+    ),
+  },
+  {
+    label: "Food to your seat",
+    value: "Order snacks online",
+    icon: (
+      <>
+        <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2" />
+        <path d="M15 2v19" />
+        <path d="M6 2v7a3 3 0 0 0 6 0V2" />
+        <path d="M9 2v19" />
+      </>
+    ),
+  },
+];
+
 export default function Hero() {
   return (
-    <section id="home" className="relative overflow-hidden bg-[#faf6ef] pt-[68px]">
-      <div className="mx-auto grid min-h-[calc(100svh-68px)] max-w-7xl items-center gap-10 px-5 py-10 sm:px-6 sm:py-16 lg:grid-cols-[.9fr_1.1fr] lg:gap-16 lg:px-8 lg:py-20">
-        <div className="max-w-2xl">
-          <p className="whitespace-nowrap text-[0.62rem] font-bold uppercase tracking-[0.13em] text-gold sm:text-xs sm:tracking-[0.2em]">Sri Murugan Cinema · Since 1971</p>
-          <h1 className="mt-5 font-[family-name:var(--font-cormorant)] text-[clamp(2.1rem,9vw,3.75rem)] font-semibold leading-[.98] tracking-tight text-foreground lg:text-[clamp(4.25rem,6.2vw,7rem)]">
-            <span className="block">Every film</span>
-            <span className="block"><span className="italic text-gold">deserves</span> a</span>
-            <span className="block">grand screen.</span>
-          </h1>
-          <p className="mt-5 max-w-lg text-[0.95rem] leading-7 text-muted sm:mt-6 sm:text-lg sm:leading-8">
-            Feel the story come alive with stunning 4K projection, Dolby Atmos sound, and a cinema experience made for Coimbatore.
+    <section id="home" className="relative overflow-hidden bg-[#080808] pt-[68px] text-white">
+      {/* Background */}
+      <Image
+        src="/hero-cinema.png"
+        alt=""
+        fill
+        priority
+        sizes="100vw"
+        className="object-cover object-center opacity-60"
+      />
+      <div className="absolute inset-0 bg-gradient-to-r from-[#080808] via-[#080808]/80 to-[#080808]/20" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#080808] via-transparent to-[#080808]/50" />
+      <div className="pointer-events-none absolute -left-32 top-1/3 h-96 w-96 rounded-full bg-[#c9993a]/15 blur-[120px]" />
+
+      <div className="relative mx-auto flex min-h-[calc(100svh-68px-5.5rem)] max-w-7xl flex-col justify-center px-5 py-14 sm:px-6 sm:py-20 lg:px-8 lg:py-24">
+        <div className="max-w-3xl">
+          <p className="inline-flex items-center gap-3 text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-[#e8be6a] sm:text-xs">
+            <span className="h-px w-8 bg-[#e8be6a]" aria-hidden="true" />
+            Coimbatore&apos;s Premium Cinema · Since 1971
           </p>
-          <div className="mt-7 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
+
+          <h1 className="mt-6 font-[family-name:var(--font-cormorant)] text-[clamp(2.9rem,9vw,6.5rem)] font-semibold leading-[0.95] tracking-tight">
+            Every film deserves
+            <span className="block italic text-[#e8be6a]">a grand screen.</span>
+          </h1>
+
+          <p className="mt-6 max-w-xl text-base leading-7 text-white/80 sm:text-lg sm:leading-8">
+            Stunning 4K laser projection, immersive Dolby Atmos sound and
+            push-back seating — a cinema experience crafted for Coimbatore.
+          </p>
+
+          <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link
-              href="https://in.bookmyshow.com/cinemas/COIM/murugan-cinemas-ac-4k-atmos-thudiyalur/buytickets/MCTC/"
+              href={BOOKING_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-gold min-h-12 w-full justify-center sm:w-auto"
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded bg-[#c9993a] px-8 text-sm font-bold uppercase tracking-[0.12em] text-[#080808] shadow-[0_10px_30px_rgba(201,153,58,0.3)] transition hover:-translate-y-0.5 hover:bg-[#e8be6a] sm:w-auto"
             >
               Book Tickets <span aria-hidden="true">↗</span>
             </Link>
+            <a
+              href="#now-showing"
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded border border-white/40 px-7 text-sm font-semibold uppercase tracking-[0.12em] text-white transition hover:border-[#e8be6a] hover:text-[#e8be6a] sm:w-auto"
+            >
+              Now Showing <span aria-hidden="true">→</span>
+            </a>
             <Link
               href="/order-food"
-              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded border border-gold/50 bg-gold/15 px-5 text-center text-sm font-bold text-gold transition hover:bg-gold hover:text-white sm:w-auto"
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 px-3 text-sm font-semibold text-white/80 underline-offset-4 transition hover:text-[#e8be6a] hover:underline sm:w-auto"
             >
-              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2" />
-                <path d="M15 2v19" />
-                <path d="M6 2v7a3 3 0 0 0 6 0V2" />
-                <path d="M9 2v19" />
-              </svg>
-              <span>Order Snacks</span>
+              Order Snacks
             </Link>
-            <a href="#now-showing" className="inline-flex min-h-12 w-full items-center justify-center rounded border border-surface-border px-6 text-center text-sm font-semibold text-foreground transition hover:border-gold hover:text-gold sm:w-auto">
-              Explore what’s on <span className="ml-2" aria-hidden="true">→</span>
-            </a>
-          </div>
-          <div className="mt-8 grid grid-cols-3 gap-2 border-t border-surface-border pt-5 text-center text-[0.65rem] font-semibold uppercase leading-4 tracking-[0.04em] text-muted sm:mt-12 sm:flex sm:flex-wrap sm:gap-x-8 sm:gap-y-3 sm:pt-6 sm:text-left sm:text-xs sm:tracking-[0.14em]">
-            <span><strong className="block text-base text-gold sm:mr-2 sm:inline sm:text-xs">4K</strong> Barco Laser</span>
-            <span><strong className="block text-base text-gold sm:mr-2 sm:inline sm:text-xs">64</strong> Channel Atmos</span>
-            <span><strong className="block text-base text-gold sm:mr-2 sm:inline sm:text-xs">1971</strong> Established</span>
           </div>
         </div>
 
-        <div className="relative mx-auto w-full max-w-[680px] lg:max-w-none">
-          <div className="absolute -bottom-3 -right-2 h-full w-full rounded-[2rem] border border-gold/25 bg-[#e9d7b9] sm:-bottom-7 sm:-right-7" />
-          <div className="relative aspect-[5/4] overflow-hidden rounded-[2rem] bg-[#21170e] shadow-[0_30px_70px_rgba(56,35,14,.2)] lg:aspect-[4/5]">
-            <Image src="/hero-cinema.png" alt="Auditorium at Sri Murugan Cinema" fill priority className="object-cover" sizes="(max-width: 1024px) 100vw, 50vw" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
-            <div className="absolute bottom-5 left-5 right-5 flex items-end justify-between gap-4 text-white sm:bottom-8 sm:left-8 sm:right-8">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[.2em] text-[#efd7a5]">The big screen awaits</p>
-                <p className="mt-1 font-[family-name:var(--font-cormorant)] text-3xl font-semibold sm:text-4xl">See you at the movies.</p>
-              </div>
-              <span className="hidden rounded-full border border-white/60 px-3 py-2 text-xs font-semibold sm:block">Coimbatore</span>
+        {/* Highlights */}
+        <dl className="mt-14 grid max-w-3xl grid-cols-2 gap-x-6 gap-y-6 border-t border-white/15 pt-7 sm:grid-cols-4">
+          {highlights.map((h) => (
+            <div key={h.label}>
+              <dt className="text-3xl font-bold tabular-nums tracking-tight text-[#e8be6a] sm:text-4xl">
+                {h.value}
+              </dt>
+              <dd className="mt-1 text-[0.68rem] font-semibold uppercase leading-4 tracking-[0.12em] text-white/70">
+                {h.label}
+              </dd>
             </div>
-          </div>
+          ))}
+        </dl>
+      </div>
+
+      {/* Quick info strip */}
+      <div className="relative border-t border-white/10 bg-[#0d0c0a]/90 backdrop-blur">
+        <div className="mx-auto grid max-w-7xl gap-px px-5 sm:grid-cols-3 sm:px-6 lg:px-8">
+          {info.map((item) => (
+            <div key={item.label} className="flex items-center gap-4 py-4 sm:py-5">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#c9993a]/40 text-[#e8be6a]">
+                <svg
+                  className="h-5 w-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  {item.icon}
+                </svg>
+              </span>
+              <div>
+                <p className="text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-[#e8be6a]">
+                  {item.label}
+                </p>
+                <p className="mt-0.5 text-sm font-medium text-white/90">{item.value}</p>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </section>

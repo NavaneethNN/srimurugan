@@ -719,7 +719,7 @@ export default function OrderFood() {
       return;
     }
     if (!seat.trim()) {
-      setError("Please specify your screen and seat number.");
+      setError("Please enter your row and seat number.");
       return;
     }
     if (!seatConfirmed) {
@@ -810,40 +810,12 @@ export default function OrderFood() {
         />
       </label>
 
-      {/* Screen and seat number */}
+      {/* Seat number */}
       <div>
         <label className="block text-xs font-bold text-foreground">
-          Screen &amp; Seat Number <span className="text-gold">*</span>
+          Seat Number <span className="text-gold">*</span>
         </label>
         
-        {/* Quick Screen Selection Pills */}
-        <div className="mt-2 flex items-center gap-2">
-          <span className="text-[0.68rem] font-semibold text-muted">Auditorium:</span>
-          {["Screen 1", "Screen 2"].map((scr) => {
-            const isSelected = seat.startsWith(scr);
-            return (
-              <button
-                key={scr}
-                type="button"
-                onClick={() => {
-                  setSeat((prev) => {
-                    const clean = prev.replace(/^Screen [12]\s*[·,-]?\s*/i, "").trim();
-                    return clean ? `${scr} · ${clean}` : `${scr} · `;
-                  });
-                  setSeatConfirmed(false);
-                }}
-                className={`flex min-h-8 items-center rounded-lg px-3 text-xs font-bold transition-all active:scale-95 ${
-                  isSelected
-                    ? "border border-gold bg-gold text-white shadow-sm"
-                    : "border border-surface-border bg-surface text-foreground hover:border-gold/60"
-                }`}
-              >
-                {scr}
-              </button>
-            );
-          })}
-        </div>
-
         <input
           required
           maxLength={120}
@@ -852,11 +824,11 @@ export default function OrderFood() {
             setSeat(event.target.value);
             setSeatConfirmed(false);
           }}
-          placeholder="e.g. Screen 1 · Row E, Seat 12"
-          className="order-input mt-2"
+          placeholder="e.g. Row E, Seat 12"
+          className="order-input"
         />
         <span className="mt-1 block text-[0.7rem] font-medium text-muted">
-          Tap your screen above, then enter row and seat number
+          Enter your row and seat number
         </span>
       </div>
 
@@ -870,7 +842,7 @@ export default function OrderFood() {
           <span>In-Seat Service Guarantee</span>
         </p>
         <p className="mt-1">
-          Our cinema staff will locate your seat and hand-deliver your order warm and fresh. Please verify your screen and seat number before paying.
+          Our cinema staff will locate your seat and hand-deliver your order warm and fresh. Please verify your seat number before paying.
         </p>
       </div>
 
@@ -882,7 +854,7 @@ export default function OrderFood() {
           onChange={(event) => setSeatConfirmed(event.target.checked)}
           className="mt-1 h-4 w-4 rounded accent-[#ae7820]"
         />
-        <span>I verified my screen and seat number before paying.</span>
+        <span>I verified my seat number before paying.</span>
       </label>
 
       <p className="text-[0.68rem] leading-4 text-muted">
@@ -1157,7 +1129,7 @@ export default function OrderFood() {
               Fresh Food. Straight to Your Seat.
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted sm:text-base">
-              Skip the interval counter queue. Pick your favorite cinema snacks, tell us your screen and seat, pay online via UPI or card, and our staff will deliver your order directly to you.
+              Skip the interval counter queue. Pick your favorite cinema snacks, tell us your seat, pay online via UPI or card, and our staff will deliver your order directly to you.
             </p>
           </div>
 
@@ -1642,7 +1614,7 @@ export default function OrderFood() {
               </button>
             </div>
 
-            {/* Screen & Seat Card */}
+            {/* Seat Card */}
             <div className="mt-5 rounded-2xl border border-gold/35 bg-[#f9edda] p-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -1667,7 +1639,7 @@ export default function OrderFood() {
                   {editingSeat ? (
                     <form onSubmit={saveSeat} className="mt-3.5 space-y-3">
                       <label className="block text-xs font-semibold text-foreground">
-                        Correct screen and seat
+                        Correct seat
                         <input
                           required
                           maxLength={120}
@@ -1675,7 +1647,7 @@ export default function OrderFood() {
                           value={seatDraft}
                           onChange={(event) => setSeatDraft(event.target.value)}
                           className="order-input"
-                          placeholder="e.g. Screen 1 · Row E, Seat 12"
+                          placeholder="e.g. Row E, Seat 12"
                         />
                       </label>
                       <div className="flex gap-2">

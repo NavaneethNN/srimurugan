@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
@@ -16,7 +17,7 @@ const highlights = [
   },
   {
     title: "Delivered to Seat",
-    desc: "Tell us your screen & seat number — we'll bring your order straight to you.",
+    desc: "Tell us your seat number — we'll bring your order straight to you.",
     icon: (
       <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3" />
@@ -83,6 +84,23 @@ const featuredDishes = [
 ];
 
 export default function CafeShowcase() {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [activeCard, setActiveCard] = useState(0);
+
+  const handleScroll = () => {
+    const el = trackRef.current;
+    if (!el || !el.children.length) return;
+    const first = el.children[0] as HTMLElement;
+    const step = first.offsetWidth + 16;
+    setActiveCard(Math.min(featuredDishes.length - 1, Math.round(el.scrollLeft / step)));
+  };
+
+  const goTo = (idx: number) => {
+    const el = trackRef.current;
+    const card = el?.children[idx] as HTMLElement | undefined;
+    if (el && card) el.scrollTo({ left: card.offsetLeft - el.offsetLeft - 16, behavior: "smooth" });
+  };
+
   return (
     <section id="cafe-showcase" className="relative overflow-hidden bg-[#faf6ef] py-20 sm:py-24 lg:py-28">
       {/* Background glow */}
@@ -98,7 +116,7 @@ export default function CafeShowcase() {
             <span className="italic text-gold">Delivered Straight to Your Seat.</span>
           </h2>
           <p className="mt-4 text-sm leading-relaxed text-muted sm:text-base">
-            Don&apos;t miss a single scene waiting in the intermission crowd. Choose your film-time snacks, pay online with UPI or Card, and we&apos;ll bring them right to your seat in Screen 1 or Screen 2.
+            Don&apos;t miss a single scene waiting in the intermission crowd. Choose your film-time snacks, pay online with UPI or Card, and we&apos;ll bring them right to your seat.
           </p>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -155,11 +173,15 @@ export default function CafeShowcase() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div
+            ref={trackRef}
+            onScroll={handleScroll}
+            className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-pl-4 px-4 pb-4 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4"
+          >
             {featuredDishes.map((item, idx) => (
               <div
                 key={idx}
-                className="group relative flex flex-col overflow-hidden rounded-2xl border border-surface-border bg-card shadow-[0_10px_30px_rgba(56,35,14,.06)] transition-all duration-300 hover:-translate-y-1 hover:border-gold/40 hover:shadow-[0_16px_40px_rgba(56,35,14,.12)]"
+                className="group relative flex w-[78%] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-surface-border bg-card sm:w-auto shadow-[0_10px_30px_rgba(56,35,14,.06)] transition-all duration-300 hover:-translate-y-1 hover:border-gold/40 hover:shadow-[0_16px_40px_rgba(56,35,14,.12)]"
               >
                 {/* Image */}
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#201810]">
@@ -224,6 +246,21 @@ export default function CafeShowcase() {
               </div>
             ))}
           </div>
+
+          {/* Carousel dots (mobile only) */}
+          <div className="mt-1 flex justify-center gap-2 sm:hidden" role="tablist" aria-label="Featured snacks">
+            {featuredDishes.map((d, i) => (
+              <button
+                key={d.name}
+                type="button"
+                role="tab"
+                aria-selected={i === activeCard}
+                aria-label={`Go to ${d.name}`}
+                onClick={() => goTo(i)}
+                className={`h-2 rounded-full transition-all ${i === activeCard ? "w-6 bg-gold" : "w-2 bg-gold/30"}`}
+              />
+            ))}
+          </div>
         </div>
 
         {/* Quick order banner */}
@@ -238,10 +275,10 @@ export default function CafeShowcase() {
                 <span>Interval or Pre-Show Dining</span>
               </span>
               <h3 className="mt-2 font-[family-name:var(--font-cormorant)] text-2xl font-semibold sm:text-3xl">
-                Already seated in Screen 1 or Screen 2?
+                Already seated?
               </h3>
               <p className="mt-1.5 text-xs text-amber-100/90 sm:text-sm">
-                Open the online menu on your phone, pick your screen and seat, and your order will arrive hot and fresh at your seat within 15–20 minutes.
+                Open the online menu on your phone, pick your seat, and your order will arrive hot and fresh at your seat within 15–20 minutes.
               </p>
             </div>
             <Link

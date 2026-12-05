@@ -700,7 +700,7 @@ export default function MoviesManagement() {
                       className="h-4 w-4 rounded accent-[#c9993a]"
                     />
                     <label htmlFor="movie-now-showing" className="cursor-pointer text-xs font-medium text-[#f4efe8]">
-                      Actively screening on Sri Murugan screens
+                      Actively screening at Sri Murugan Cinema
                     </label>
                   </div>
 

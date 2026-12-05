@@ -193,7 +193,7 @@ export default function ComingSoon() {
             <p className="section-label">Upcoming Releases</p>
             <h2 className="section-title">Coming Soon</h2>
             <p className="mt-2 max-w-lg text-sm text-muted">
-              Exciting releases hitting Sri Murugan screens soon — stay tuned for ticket bookings.
+              Exciting releases coming to Sri Murugan Cinema soon — stay tuned for ticket bookings.
             </p>
           </div>
 

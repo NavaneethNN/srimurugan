@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     });
     if (!customerName || customerName.length > 120 || !seat || seat.length > 120 || !requested.length || requested.length > 30 || !validShape ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(checkoutKey)) {
-      return NextResponse.json({ error: "Enter your name and screen and seat, then choose items from the menu." }, { status: 400 });
+      return NextResponse.json({ error: "Enter your name and seat, then choose items from the menu." }, { status: 400 });
     }
     const keyId = (process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_TEST_API_KEY)?.trim();
     const keySecret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_TEST_API_SECRET)?.trim();

@@ -147,8 +147,8 @@ export default function Header() {
         </Link>
 
         {/* Desktop nav */}
-        <nav className="hidden items-center gap-1 xl:flex" aria-label="Main navigation">
-          {navLinks.map((link) => {
+        <nav className="hidden items-center gap-0.5 xl:flex 2xl:gap-2" aria-label="Main navigation">
+          {navLinks.filter((l) => l.href !== "/order-food").map((link) => {
             const isActive = activeHref === link.href;
             if (link.href === "/order-food") {
               return (
@@ -156,13 +156,13 @@ export default function Header() {
                   key={link.label}
                   href="/order-food"
                   prefetch={true}
-                  className={`relative px-3 py-1.5 text-[0.7rem] font-semibold tracking-[0.12em] uppercase transition-colors duration-200 ${
-                    isActive ? "text-gold" : "text-white/70 hover:text-white"
+                  className={`relative whitespace-nowrap px-3 py-2 text-[0.72rem] font-semibold tracking-[0.1em] uppercase transition-colors duration-200 ${
+                    isActive ? "text-[#e8be6a]" : "text-white/75 hover:text-white"
                   }`}
                 >
                   {link.label}
                   {isActive && (
-                    <span className="absolute inset-x-3 -bottom-0.5 h-[2px] rounded-full bg-gold" />
+                    <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-[#e8be6a]" />
                   )}
                 </Link>
               );
@@ -172,13 +172,13 @@ export default function Header() {
                 key={link.label}
                 href={link.href}
                 onClick={(e) => handleNavClick(e, link.href)}
-                className={`relative px-3 py-1.5 text-[0.7rem] font-semibold tracking-[0.12em] uppercase transition-colors duration-200 ${
-                  isActive ? "text-gold" : "text-white/70 hover:text-white"
+                className={`relative whitespace-nowrap px-3 py-2 text-[0.72rem] font-semibold tracking-[0.1em] uppercase transition-colors duration-200 ${
+                  isActive ? "text-[#e8be6a]" : "text-white/75 hover:text-white"
                 }`}
               >
                 {link.label}
                 {isActive && (
-                  <span className="absolute inset-x-3 -bottom-0.5 h-[2px] rounded-full bg-gold" />
+                  <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-[#e8be6a]" />
                 )}
               </a>
             );
@@ -186,10 +186,10 @@ export default function Header() {
         </nav>
 
         {/* Desktop CTA */}
-        <div className="hidden items-center gap-3 xl:flex">
+        <div className="hidden shrink-0 items-center gap-3 xl:flex">
           <Link
             href="/order-food"
-            className="group flex items-center gap-2 rounded border border-gold/50 bg-gold/15 px-3.5 py-1.5 text-[0.7rem] font-bold uppercase tracking-wider text-gold transition-all duration-200 hover:bg-gold hover:text-white"
+            className="group flex items-center gap-2 h-10 whitespace-nowrap rounded border border-[#e8be6a]/50 px-4 text-[0.72rem] font-bold uppercase tracking-[0.1em] text-[#e8be6a] transition-all duration-200 hover:bg-[#e8be6a] hover:text-[#080808]"
           >
             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2" />
@@ -199,7 +199,7 @@ export default function Header() {
             </svg>
             <span>Order Snacks</span>
             {cartCount > 0 && (
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1.5 text-[0.62rem] font-black text-white group-hover:bg-white group-hover:text-gold">
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e8be6a] px-1.5 text-[0.62rem] font-black text-[#080808] group-hover:bg-[#080808] group-hover:text-[#e8be6a]">
                 {cartCount}
               </span>
             )}
@@ -208,7 +208,7 @@ export default function Header() {
             href="https://in.bookmyshow.com/cinemas/COIM/murugan-cinemas-ac-4k-atmos-thudiyalur/buytickets/MCTC/"
             target="_blank"
             rel="noopener noreferrer"
-            className="btn-gold text-[0.7rem]"
+            className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded bg-[#c9993a] px-5 text-[0.72rem] font-bold uppercase tracking-[0.1em] text-[#080808] transition hover:bg-[#e8be6a]"
           >
             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <rect x="2" y="7" width="20" height="10" rx="2" />

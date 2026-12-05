@@ -17,7 +17,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   const seat = typeof data?.seat === "string" ? data.seat.trim() : "";
 
   if (!Number.isSafeInteger(orderId) || orderId < 1 || !seat || seat.length > 120) {
-    return NextResponse.json({ error: "Enter a valid screen and seat number." }, { status: 400 });
+    return NextResponse.json({ error: "Enter a valid seat number." }, { status: 400 });
   }
   if (!verifySeatEditToken(data?.editToken, orderId)) {
     return NextResponse.json({ error: `The ${SEAT_EDIT_WINDOW_MS / 1000}-second seat edit window has ended.` }, { status: 403 });

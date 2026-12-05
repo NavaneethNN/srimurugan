@@ -568,15 +568,11 @@ export default function AdminDashboard() {
 
                 {/* Theater Info Card */}
                 <div className="rounded-3xl border border-[#222018] bg-[#111010]/60 p-5">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#b8b2aa]">Auditorium Infrastructure</h4>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#b8b2aa]">Theatre Infrastructure</h4>
                   <ul className="mt-3 space-y-2.5 text-xs text-[#b8b2aa]">
                     <li className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 border-b border-[#222018] pb-2">
-                      <span className="text-[#b8b2aa] font-medium">Screen 1</span>
+                      <span className="text-[#b8b2aa] font-medium">Screen</span>
                       <span className="font-semibold text-white">4K Barco Laser · Dolby Atmos (64 Ch)</span>
-                    </li>
-                    <li className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 border-b border-[#222018] pb-2">
-                      <span className="text-[#b8b2aa] font-medium">Screen 2</span>
-                      <span className="font-semibold text-white">2K Christie · 7.1 Surround Sound</span>
                     </li>
                     <li className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 pt-0.5">
                       <span className="text-[#b8b2aa] font-medium">Payments</span>
