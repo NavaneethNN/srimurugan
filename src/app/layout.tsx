@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Dancing_Script, Cormorant_Garamond } from "next/font/google";
+import { Inter, Dancing_Script } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
 const inter = Inter({
@@ -14,12 +15,17 @@ const dancingScript = Dancing_Script({
   display: "swap",
 });
 
-const cormorant = Cormorant_Garamond({
+// Cormorant Garamond is bundled (SIL Open Font License, Latin subset, variable 300–700) instead of
+// fetched from Google at build time: Google sometimes hands build servers font URLs that Turbopack
+// cannot load ("next/font/google queries have exactly one entry"), which broke Vercel builds.
+const cormorant = localFont({
   variable: "--font-cormorant",
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600"],
-  style: ["normal", "italic"],
+  src: [
+    { path: "./fonts/CormorantGaramond-Regular-Variable.woff2", weight: "300 700", style: "normal" },
+    { path: "./fonts/CormorantGaramond-Italic-Variable.woff2", weight: "300 700", style: "italic" },
+  ],
   display: "swap",
+  fallback: ["Georgia", "serif"],
 });
 
 const siteUrl = "https://srimurugancinema.in";
