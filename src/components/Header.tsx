@@ -222,7 +222,7 @@ export default function Header() {
         <div className="flex items-center gap-2 xl:hidden">
           <Link
             href="/order-food"
-            className="flex items-center gap-1.5 rounded-full border border-gold/50 bg-gold/15 px-3 py-1.5 text-xs font-bold text-gold transition hover:bg-gold hover:text-white"
+            className="flex items-center gap-1.5 rounded-full border border-[#e8be6a]/50 bg-[#e8be6a]/15 px-3 py-1.5 text-xs font-bold text-[#e8be6a] transition hover:bg-[#e8be6a] hover:text-[#080808]"
           >
             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2" />
@@ -232,7 +232,7 @@ export default function Header() {
             </svg>
             <span>Food</span>
             {cartCount > 0 && (
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[0.6rem] font-black text-white">
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e8be6a] px-1 text-[0.6rem] font-black text-[#080808]">
                 {cartCount}
               </span>
             )}
@@ -244,7 +244,7 @@ export default function Header() {
           aria-label="Open menu"
           aria-expanded={open}
           aria-controls="mobile-menu"
-          className="flex h-11 w-11 items-center justify-center rounded text-white/80 transition-colors hover:text-gold xl:hidden"
+          className="flex h-11 w-11 items-center justify-center rounded text-white/80 transition-colors hover:text-[#e8be6a] xl:hidden"
         >
           <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" />
@@ -276,13 +276,13 @@ export default function Header() {
                   onClick={() => setOpen(false)}
                   className={`group flex min-h-12 w-full items-center gap-3 rounded px-3 py-3 text-base font-semibold uppercase tracking-[0.12em] transition-colors sm:text-lg ${
                     isActive
-                      ? "text-gold"
+                      ? "text-[#e8be6a]"
                       : "text-white/80 hover:bg-white/[0.03] hover:text-white"
                   }`}
                 >
-                  <span className={`h-4 w-0.5 shrink-0 rounded-full ${isActive ? "bg-gold" : "bg-transparent"}`} />
+                  <span className={`h-4 w-0.5 shrink-0 rounded-full ${isActive ? "bg-[#e8be6a]" : "bg-transparent"}`} />
                   <span className="flex-1">{link.label}</span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-gold/20 px-2 py-0.5 text-[0.65rem] font-bold text-gold">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#e8be6a]/20 px-2 py-0.5 text-[0.65rem] font-bold text-[#e8be6a]">
                     <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M18 2v6a3 3 0 0 1-3 3 3 3 0 0 1-3-3V2" />
                       <path d="M15 2v19" />
@@ -301,11 +301,11 @@ export default function Header() {
                 onClick={(e) => handleNavClick(e, link.href)}
                 className={`group flex min-h-12 w-full items-center gap-3 rounded px-3 py-3 text-base font-semibold uppercase tracking-[0.12em] transition-colors sm:text-lg ${
                   isActive
-                    ? "text-gold"
+                    ? "text-[#e8be6a]"
                     : "text-white/80 hover:bg-white/[0.03] hover:text-white"
                 }`}
               >
-                <span className={`h-4 w-0.5 shrink-0 rounded-full ${isActive ? "bg-gold" : "bg-transparent"}`} />
+                <span className={`h-4 w-0.5 shrink-0 rounded-full ${isActive ? "bg-[#e8be6a]" : "bg-transparent"}`} />
                 <span className="flex-1">{link.label}</span>
               </a>
             );

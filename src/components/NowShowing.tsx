@@ -258,13 +258,13 @@ export default function NowShowing() {
                       href="https://in.bookmyshow.com/cinemas/COIM/murugan-cinemas-ac-4k-atmos-thudiyalur/buytickets/MCTC/"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-11 items-center justify-center gap-1 whitespace-nowrap rounded bg-gold px-2 text-[0.66rem] font-bold uppercase tracking-[0.04em] sm:min-h-12 sm:gap-2 sm:px-7 sm:text-sm sm:tracking-[0.12em] text-foreground shadow-[0_10px_30px_rgba(132,79,23,0.25)] transition hover:-translate-y-0.5 hover:bg-gold-dark"
+                      className="inline-flex min-h-11 items-center justify-center gap-1 whitespace-nowrap rounded bg-gold px-2 text-[0.66rem] font-bold uppercase tracking-[0.04em] sm:min-h-12 sm:gap-2 sm:px-7 sm:text-sm sm:tracking-[0.12em] text-white shadow-[0_10px_30px_rgba(132,79,23,0.25)] transition hover:-translate-y-0.5 hover:bg-gold-dark"
                     >
                       Book Tickets <Icon name="arrowUpRight" className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </Link>
                     <Link
                       href="/order-food"
-                      className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded border border-gold/50 px-2 text-[0.66rem] font-semibold uppercase tracking-[0.04em] sm:min-h-12 sm:px-6 sm:text-sm sm:tracking-[0.12em] text-gold transition hover:bg-gold hover:text-foreground"
+                      className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded border border-gold/50 px-2 text-[0.66rem] font-semibold uppercase tracking-[0.04em] sm:min-h-12 sm:px-6 sm:text-sm sm:tracking-[0.12em] text-gold transition hover:bg-gold hover:text-white"
                     >
                       Order Snacks
                     </Link>

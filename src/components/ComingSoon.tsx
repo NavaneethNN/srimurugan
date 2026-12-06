@@ -66,9 +66,9 @@ function MovieCard({ movie, index }: { movie: UpcomingMovie; index: number }) {
         )}
 
         {/* Modern "Coming Soon" ticket ribbon */}
-        <div className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-gold/40 bg-black/60 px-3 py-1 backdrop-blur-md">
-          <span className="h-1.5 w-1.5 rounded-full bg-gold animate-pulse" />
-          <span className="text-[0.6rem] font-bold uppercase tracking-widest text-gold">
+        <div className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-[#e8be6a]/50 bg-black/70 px-3 py-1 backdrop-blur-md">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#e8be6a] animate-pulse" />
+          <span className="text-[0.6rem] font-bold uppercase tracking-widest text-[#e8be6a]">
             Coming Soon
           </span>
         </div>

@@ -79,7 +79,7 @@ export default function About() {
 
             {/* Since badge */}
             <div className="absolute bottom-5 left-5 rounded-lg border border-gold/30 bg-[#21170e]/75 px-4 py-3 backdrop-blur-sm">
-              <p className="text-[0.6rem] font-bold uppercase tracking-[0.2em] text-gold">Since</p>
+              <p className="text-[0.6rem] font-bold uppercase tracking-[0.2em] text-[#e8be6a]">Since</p>
               <p className="text-2xl font-black text-white">1971</p>
             </div>
           </div>

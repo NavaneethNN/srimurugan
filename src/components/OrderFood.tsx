@@ -1229,7 +1229,7 @@ export default function OrderFood() {
               type="button"
               disabled={status === "submitting" || status === "verifying" || status === "paying"}
               onClick={() => void resumeCheckout()}
-              className="min-h-10 rounded-lg bg-gold px-3 font-bold text-slate-950 disabled:opacity-50"
+              className="min-h-10 rounded-lg bg-gold px-3 font-bold text-white disabled:opacity-50"
             >
               Continue payment
             </button>

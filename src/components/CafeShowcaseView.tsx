@@ -241,8 +241,8 @@ export default function CafeShowcaseView({ dishes, totalItems }: { dishes: Showc
         <div className="mt-12 overflow-hidden rounded-3xl border border-gold/30 bg-gradient-to-r from-[#201810] via-[#2c2217] to-[#1c140d] p-6 text-white shadow-xl sm:p-8">
           <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
             <div className="max-w-xl">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-gold/20 px-3 py-1 text-[0.7rem] font-bold uppercase tracking-wider text-gold-light">
-                <svg className="h-3.5 w-3.5 text-gold-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-gold/20 px-3 py-1 text-[0.7rem] font-bold uppercase tracking-wider text-[#e8be6a]">
+                <svg className="h-3.5 w-3.5 text-[#e8be6a]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="10" />
                   <polyline points="12 6 12 12 16 14" />
                 </svg>
