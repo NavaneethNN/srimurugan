@@ -1,4 +1,5 @@
 import { asc, eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { getDb } from "./db";
 import { foodCategories, foodProducts, foodStations } from "./schema";
 import { isItemType, type FoodCategory, type FoodProduct, type FoodStation } from "./foodMenu";
@@ -75,4 +76,10 @@ export function invalidatePublicFoodMenu() {
   // An in-flight load started before the edit is not cached (version check above). Drop it too,
   // so a request after the edit never receives the pre-edit menu.
   publicMenuInflight = null;
+  // The home page shows a few menu items: have it rebuild with the edit instead of within a minute.
+  try {
+    revalidatePath("/");
+  } catch {
+    // Not inside a Next.js request (scripts and tests): nothing to refresh.
+  }
 }

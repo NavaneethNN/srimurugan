@@ -49,8 +49,10 @@ function isLiveDeployment(env: RazorpayEnv) {
  * deliberate test-mode launch.
  */
 export function resolveRazorpayCredentials(env: RazorpayEnv = process.env as RazorpayEnv) {
-  const keyId = (env.RAZORPAY_KEY_ID || env.RAZORPAY_TEST_API_KEY)?.trim();
-  const keySecret = (env.RAZORPAY_KEY_SECRET || env.RAZORPAY_TEST_API_SECRET)?.trim();
+  // Hosting dashboards keep any quotes or spaces pasted around a value, which Razorpay rejects.
+  const clean = (value?: string) => value?.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+  const keyId = clean(env.RAZORPAY_KEY_ID) || clean(env.RAZORPAY_TEST_API_KEY);
+  const keySecret = clean(env.RAZORPAY_KEY_SECRET) || clean(env.RAZORPAY_TEST_API_SECRET);
   if (!keyId || !keySecret) throw new RazorpayConfigError("Razorpay API keys are not set (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET).");
   const mode = keyId.startsWith("rzp_live_") ? "live" : keyId.startsWith("rzp_test_") ? "test" : "unknown";
   if (isLiveDeployment(env) && mode !== "live" && env.RAZORPAY_ALLOW_TEST_MODE !== "true") {
@@ -185,4 +187,28 @@ export async function createRazorpayRefund(paymentId: string, amountPaise: numbe
     receipt,
     notes,
   });
+}
+
+/**
+ * What an admin needs to know when checkout says "payments are unavailable": which kind of key the
+ * server has, whether the live-site guard allows it, and whether Razorpay accepts it (a read-only
+ * request, no money moves). Never returns a key or secret.
+ */
+export async function checkRazorpay() {
+  const env = process.env as RazorpayEnv;
+  const site = isLiveDeployment(env) ? "live site" : "development";
+  const usingTestNames = !env.RAZORPAY_KEY_ID && !!env.RAZORPAY_TEST_API_KEY;
+  try {
+    const { mode } = resolveRazorpayCredentials();
+    await requestRazorpay("/orders?count=1");
+    return { ok: true, site, mode, usingTestNames, problem: null as string | null };
+  } catch (error) {
+    let mode: string | null = null;
+    try { mode = resolveRazorpayCredentials(env).mode; } catch { /* keys missing or refused */ }
+    const problem = error instanceof RazorpayConfigError ? error.reason
+      : error instanceof RazorpayAuthError ? "Razorpay rejected the keys. The key id and secret must be a matching pair from the same mode (both test or both live), copied without quotes or spaces, and the site must be redeployed after changing them."
+      : error instanceof RazorpayRequestError ? `Razorpay answered with an error (HTTP ${error.httpStatus}${error.description ? `: ${error.description}` : ""}).`
+      : "Could not reach Razorpay.";
+    return { ok: false, site, mode, usingTestNames, problem };
+  }
 }

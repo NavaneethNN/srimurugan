@@ -20,6 +20,9 @@ test("the live site refuses Razorpay test keys unless test mode is explicitly al
   assert.equal(resolveRazorpayCredentials({ ...test, VERCEL_ENV: "production", RAZORPAY_ALLOW_TEST_MODE: "true" }).mode, "test");
   assert.equal(resolveRazorpayCredentials({ RAZORPAY_KEY_ID: " rzp_live_y ", RAZORPAY_KEY_SECRET: "s", VERCEL_ENV: "production" }).keyId, "rzp_live_y");
   assert.throws(() => resolveRazorpayCredentials({ RAZORPAY_KEY_ID: "rzp_live_y" }), RazorpayConfigError, "missing secret");
+  // Quotes pasted around a value on a hosting dashboard are ignored.
+  const quoted = resolveRazorpayCredentials({ RAZORPAY_KEY_ID: '"rzp_live_y"', RAZORPAY_KEY_SECRET: "'sec ret'", VERCEL_ENV: "production" });
+  assert.deepEqual([quoted.keyId, quoted.keySecret], ["rzp_live_y", "sec ret"]);
 });
 
 // ── Phone ──
