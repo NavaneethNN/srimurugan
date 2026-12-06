@@ -1,87 +1,47 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { verifyAdminSession } from "@/lib/adminSession";
-import { uploadImage } from "@/lib/r2";
 import { randomBytes } from "node:crypto";
+import { uploadImage } from "@/lib/r2";
+import { detectImageType, MAX_UPLOAD_BYTES, UPLOAD_TYPES, uploadStorage } from "@/lib/imageUpload";
 
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
-const SESSION_SECRET = process.env.SESSION_SECRET;
+// Admin image upload (posters and menu photos). Admin auth is enforced by the proxy for every
+// /api/admin route.
 
-const ALLOWED_MIME_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/avif",
-  "image/gif",
-]);
-
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const FORM_OVERHEAD_BYTES = 16 * 1024;
+const tooLarge = () => NextResponse.json({ error: `The image is too large. The limit is ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.` }, { status: 413 });
 
 export async function POST(request: NextRequest) {
+  const storage = uploadStorage(process.env);
+  if (!storage.ok) {
+    console.error(`Image upload unavailable: ${storage.reason}`);
+    return NextResponse.json({ error: "Image uploads are not set up on this server. Paste an image URL instead." }, { status: 503 });
+  }
+  // Refuse oversized uploads before reading the body.
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES + FORM_OVERHEAD_BYTES) return tooLarge();
+
+  let form: FormData;
   try {
-    const cookieStore = await cookies();
-    const adminSession = cookieStore.get("admin-session");
+    form = await request.formData();
+  } catch {
+    return NextResponse.json({ error: "No image file provided." }, { status: 400 });
+  }
+  const file = form.get("file");
+  const folder = form.get("folder") === "menu" ? "menu" : "posters";
+  if (!(file instanceof File) || file.size === 0) return NextResponse.json({ error: "No image file provided." }, { status: 400 });
+  if (file.size > MAX_UPLOAD_BYTES) return tooLarge();
 
-    if (!ADMIN_PASSWORD || !SESSION_SECRET || !verifyAdminSession(adminSession?.value, ADMIN_PASSWORD, SESSION_SECRET)) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const mimeType = detectImageType(buffer);
+  if (!mimeType) {
+    return NextResponse.json({ error: "This file is not a supported image. Use JPEG, PNG, WebP, AVIF or GIF." }, { status: 415 });
+  }
 
-    const formData = await request.formData();
-    const file = formData.get("file");
-    const rawFolder = formData.get("folder")?.toString() || "posters";
-    const folder = rawFolder === "menu" ? "menu" : "posters";
-
-    if (!file || !(file instanceof File)) {
-      return NextResponse.json({ error: "No image file provided." }, { status: 400 });
-    }
-
-    if (!ALLOWED_MIME_TYPES.has(file.type)) {
-      return NextResponse.json(
-        { error: "Unsupported image format. Allowed formats: JPEG, PNG, WebP, AVIF, GIF." },
-        { status: 400 }
-      );
-    }
-
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      return NextResponse.json(
-        { error: "Image file is too large. Maximum allowed size is 10 MB." },
-        { status: 400 }
-      );
-    }
-
-    // Determine safe extension
-    let extension = "jpg";
-    if (file.type === "image/png") extension = "png";
-    else if (file.type === "image/webp") extension = "webp";
-    else if (file.type === "image/avif") extension = "avif";
-    else if (file.type === "image/gif") extension = "gif";
-    else if (file.type === "image/jpeg") extension = "jpg";
-
-    const timestamp = Date.now();
-    const randomHex = randomBytes(4).toString("hex");
-    const prefix = folder === "menu" ? "menu" : "poster";
-    const filename = `${prefix}_${timestamp}_${randomHex}.${extension}`;
-
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    const uploadResult = await uploadImage({
-      buffer,
-      filename,
-      mimeType: file.type,
-      folder,
-    });
-
-    return NextResponse.json({
-      url: uploadResult.url,
-      filename,
-      size: file.size,
-      mimeType: file.type,
-      storage: uploadResult.storage,
-    });
+  const filename = `${folder === "menu" ? "menu" : "poster"}_${Date.now()}_${randomBytes(4).toString("hex")}.${UPLOAD_TYPES[mimeType]}`;
+  try {
+    const result = await uploadImage({ buffer, filename, mimeType, folder });
+    return NextResponse.json({ url: result.url, filename, size: buffer.length, mimeType, storage: result.storage });
   } catch (error) {
-    console.error("Image upload error:", error);
-    const message = error instanceof Error ? error.message : "Failed to upload image.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Image upload failed", error instanceof Error ? error.name : "UnknownError");
+    return NextResponse.json({ error: "The image could not be saved. Please try again." }, { status: 502 });
   }
 }

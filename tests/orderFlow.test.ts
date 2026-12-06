@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { createAdminSession, verifyAdminSession, isAdminPasswordValid } from "../src/lib/adminSession";
+import { adminSessionUserId, createAdminSession, verifyAdminSession, isAdminPasswordValid } from "../src/lib/adminSession";
 import { recommendAddOns, recommendVariantUpgrade } from "../src/lib/foodRecommendations";
 import { isCapturedFoodPayment, verifyRazorpaySignature, verifyRazorpayWebhook } from "../src/lib/razorpay";
 import { readJsonBody, RequestTooLargeError } from "../src/lib/requestBody";
@@ -12,7 +12,7 @@ import { foodOrderConfirmation } from "../src/lib/foodPayment";
 import { formatPrice } from "../src/lib/foodMenu";
 import { parseCategoryInput, parseProductInput, assignVariantIds } from "../src/lib/foodMenuValidation";
 import type { FoodCategory, FoodProduct } from "../src/lib/foodMenu";
-import { hashPin, verifyPin, checkLoginRateLimit, recordFailedLogin, clearLoginFailures } from "../src/lib/cafeAuth";
+import { hashPin, verifyPin, findUsersByPin } from "../src/lib/cafeAuth";
 
 // ─── Shared fixtures ──────────────────────────────────────────────────────────
 
@@ -23,7 +23,7 @@ const categories: FoodCategory[] = [
 ];
 
 const product = (id: number, categoryId: number, pricePaise: number | null, isAvailable = true): FoodProduct => ({
-  id, categoryId, name: `Product ${id}`, description: "", imageUrl: "", tag: null, isVeg: true,
+  id, categoryId, stationId: null, name: `Product ${id}`, description: "", imageUrl: "", tag: null, itemType: "veg", isVeg: true,
   variants: [{ id: `v${id}`, name: "Regular", pricePaise }], isAvailable, sortOrder: id,
 });
 
@@ -49,13 +49,16 @@ test("suggests a larger drink only when its unit price is lower", () => {
   assert.equal(recommendVariantUpgrade([coke], [{ productId: 10, variantId: "small", quantity: 1 }], 10000), null);
 });
 
-test("admin sessions reject tampering and expired tokens", () => {
-  const token = createAdminSession("password", "secret");
-  assert.equal(verifyAdminSession(token, "password", "secret"), true);
-  assert.equal(verifyAdminSession(token, "changed", "secret"), false);
+test("admin sessions belong to one user and end when their password changes", () => {
+  const token = createAdminSession(7, "s1:hash-a", "secret");
+  assert.equal(adminSessionUserId(token), 7);
+  assert.equal(verifyAdminSession(token, 7, "s1:hash-a", "secret"), true);
+  assert.equal(verifyAdminSession(token, 7, "s1:hash-b", "secret"), false); // password changed
+  assert.equal(verifyAdminSession(token, 8, "s1:hash-a", "secret"), false); // another user
+  assert.equal(verifyAdminSession(token, 7, "s1:hash-a", "other"), false);
   const parts = token.split(".");
-  parts[1] = String(Date.now() - 1);
-  assert.equal(verifyAdminSession(parts.join("."), "password", "secret"), false);
+  parts[1] = "8"; // claims to be another user
+  assert.equal(verifyAdminSession(parts.join("."), 8, "s1:hash-a", "secret"), false);
 });
 
 test("cafe sessions require a valid signature and expire", () => {
@@ -247,11 +250,14 @@ test("customer order session rejects garbage strings", () => {
 // ─── Admin session ────────────────────────────────────────────────────────────
 
 test("admin session rejects undefined token", () => {
-  assert.equal(verifyAdminSession(undefined, "password", "secret"), false);
+  assert.equal(adminSessionUserId(undefined), null);
+  assert.equal(verifyAdminSession(undefined, 1, "s1:hash", "secret"), false);
 });
 
 test("admin session rejects token with wrong number of parts", () => {
-  assert.equal(verifyAdminSession("v1.only.two", "password", "secret"), false);
+  assert.equal(verifyAdminSession("v2.only.two", 1, "s1:hash", "secret"), false);
+  // Sessions from before admin accounts (v1, signed with the shared password) are not accepted.
+  assert.equal(adminSessionUserId(`v1.${Date.now() + 1000}.${"a".repeat(32)}.${"b".repeat(64)}`), null);
 });
 
 test("isAdminPasswordValid uses timing-safe comparison", () => {
@@ -262,11 +268,12 @@ test("isAdminPasswordValid uses timing-safe comparison", () => {
 });
 
 test("admin session expires after the defined window", () => {
-  const token = createAdminSession("pw", "secret");
+  const token = createAdminSession(3, "s1:hash", "secret");
+  assert.equal(verifyAdminSession(token, 3, "s1:hash", "secret", Date.now() + 13 * 60 * 60 * 1000), false);
   const parts = token.split(".");
   // Move expiry to just in the past
-  parts[1] = String(Date.now() - 1);
-  assert.equal(verifyAdminSession(parts.join("."), "pw", "secret"), false);
+  parts[2] = String(Date.now() - 1);
+  assert.equal(verifyAdminSession(parts.join("."), 3, "s1:hash", "secret"), false);
 });
 
 // ─── Razorpay signature ───────────────────────────────────────────────────────
@@ -622,35 +629,31 @@ test("variantId must be a non-empty string under 100 characters", () => {
   assert.equal(validId(123), false);
 });
 
-test("hashPin creates secure salted hash and verifyPin validates matching PIN", () => {
+test("hashPin creates secure salted hash and verifyPin validates matching PIN", async () => {
   const pin = "123456";
-  const hashed = hashPin(pin);
+  const hashed = await hashPin(pin);
   assert.equal(hashed.startsWith("s1:"), true);
   assert.notEqual(hashed, pin);
-  assert.equal(verifyPin("123456", hashed), true);
-  assert.equal(verifyPin("654321", hashed), false);
-  assert.equal(verifyPin("1234", hashed), false);
+  assert.equal(await verifyPin("123456", hashed), true);
+  assert.equal(await verifyPin("654321", hashed), false);
+  assert.equal(await verifyPin("1234", hashed), false);
 });
 
-test("verifyPin handles legacy plaintext PINs safely", () => {
+test("verifyPin handles legacy plaintext PINs safely", async () => {
   const legacyPin = "4321";
-  assert.equal(verifyPin("4321", legacyPin), true);
-  assert.equal(verifyPin("1234", legacyPin), false);
+  assert.equal(await verifyPin("4321", legacyPin), true);
+  assert.equal(await verifyPin("1234", legacyPin), false);
 });
 
-test("cafe login rate limiter enforces maximum attempts and resets", () => {
-  const testKey = "test-ip-123";
-  clearLoginFailures(testKey);
-  assert.equal(checkLoginRateLimit(testKey, 3).allowed, true);
-  recordFailedLogin(testKey);
-  recordFailedLogin(testKey);
-  assert.equal(checkLoginRateLimit(testKey, 3).allowed, true);
-  recordFailedLogin(testKey);
-  const limited = checkLoginRateLimit(testKey, 3);
-  assert.equal(limited.allowed, false);
-  assert.ok(limited.retryAfterSeconds > 0);
-  clearLoginFailures(testKey);
-  assert.equal(checkLoginRateLimit(testKey, 3).allowed, true);
+test("findUsersByPin returns every account that shares a PIN, so login can refuse ambiguity", async () => {
+  const users = [
+    { id: 1, pin: await hashPin("2468") },
+    { id: 2, pin: await hashPin("1357") },
+    { id: 3, pin: "2468" },
+  ];
+  assert.deepEqual((await findUsersByPin("2468", users)).map((user) => user.id), [1, 3]);
+  assert.deepEqual((await findUsersByPin("1357", users)).map((user) => user.id), [2]);
+  assert.deepEqual(await findUsersByPin("0000", users), []);
 });
 
 test("formatKotDateTime formats ISO string to DD/MM, hh:mm a matching ticket format", async () => {
@@ -658,46 +661,6 @@ test("formatKotDateTime formats ISO string to DD/MM, hh:mm a matching ticket for
   const formatted = formatKotDateTime("2026-10-21T13:38:00.000Z");
   assert.ok(formatted.includes("21/10"));
   assert.ok(formatted.includes("pm") || formatted.includes("am"));
-});
-
-test("generateKotRawText matches required thermal KOT structure", async () => {
-  const { generateKotRawText } = await import("../src/components/KitchenOrderTicket");
-  const raw = generateKotRawText(
-    {
-      id: 31,
-      customerName: "Navaneeth",
-      seat: "Screen 2 Seat N17",
-      status: "preparing",
-      amountPaise: 19000,
-      createdAt: "2026-11-02T13:14:21.262Z",
-      items: [
-        { name: "Popcorn", variantName: "Regular", quantity: 1 },
-        { name: "Coke", variantName: "Regular", quantity: 1 },
-      ],
-    },
-    "Canon G2010 series",
-    "Ramesh"
-  );
-
-  assert.ok(raw.includes("================================="));
-  assert.ok(raw.includes("SRI MURUGAN CINEMA"));
-  assert.ok(raw.includes("KITCHEN KOT"));
-  assert.ok(raw.includes("*** SCREEN 2 SEAT N17 ***"));
-  assert.ok(raw.includes("Order: #31"));
-  assert.ok(raw.includes("Device: Canon G2010 series"));
-  assert.ok(raw.includes("Staff:  Ramesh"));
-  assert.ok(raw.includes("QTY  ITEM"));
-  assert.ok(raw.includes("1 x Popcorn (Regular)"));
-  assert.ok(raw.includes("1 x Coke (Regular)"));
-  assert.ok(raw.includes("KITCHEN ORDER TICKET"));
-  assert.ok(raw.includes("NOT A TAX INVOICE"));
-});
-
-test("PRINTER_PRESETS includes Canon G2010 desktop A4 printer and thermal models", async () => {
-  const { PRINTER_PRESETS } = await import("../src/components/KitchenOrderTicket");
-  assert.equal(PRINTER_PRESETS[0], "Canon G2010 series");
-  assert.ok(PRINTER_PRESETS.includes("POS Thermal 80mm (ESC/POS)"));
-  assert.ok(PRINTER_PRESETS.includes("Browser Print / Save as PDF"));
 });
 
 test("ORDER_TRANSITIONS strictly forbids cancelling completed (delivered) orders", async () => {

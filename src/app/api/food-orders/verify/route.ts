@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { foodOrders } from "@/lib/schema";
 import { verifyRazorpaySignature } from "@/lib/razorpay";
-import { confirmFoodPayment, foodOrderConfirmation } from "@/lib/foodPayment";
+import { confirmFoodPayment, foodOrderConfirmation, settleExtraPayment } from "@/lib/foodPayment";
 import { readJsonBody, RequestTooLargeError } from "@/lib/requestBody";
 import { attachCustomerOrderSession, CUSTOMER_ORDER_COOKIE } from "@/lib/customerOrderSession";
 
@@ -32,12 +32,16 @@ export async function POST(request: NextRequest) {
     if (order.paymentStatus === "paid" && order.razorpayPaymentId === paymentId) {
       return attachCustomerOrderSession(NextResponse.json(foodOrderConfirmation(order), { headers: { "Cache-Control": "no-store" } }), order.id, request.cookies.get(CUSTOMER_ORDER_COOKIE)?.value);
     }
-    if (order.paymentStatus === "paid" && order.razorpayPaymentId !== paymentId) {
-      return NextResponse.json({ error: "This order has already been paid." }, { status: 409 });
-    }
-    // Verify cryptographic signature before confirming a new payment.
+    // Verify cryptographic signature before acting on a new payment.
     if (!verifyRazorpaySignature(order.razorpayOrderId, paymentId, signature)) {
       return NextResponse.json({ error: "Payment verification failed. Please contact the cinema with your payment ID." }, { status: 400 });
+    }
+    if (order.paymentStatus === "paid") {
+      // Paid twice: the first payment stands and this one is refunded.
+      await settleExtraPayment(order.id, order.razorpayOrderId, paymentId);
+      return NextResponse.json({
+        error: "This order was already paid, so your second payment is being refunded automatically. It reaches your account in 5–7 working days.",
+      }, { status: 409 });
     }
 
     const confirmed = await confirmFoodPayment(order.id, order.razorpayOrderId, paymentId, order.amountPaise);

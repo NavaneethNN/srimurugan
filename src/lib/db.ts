@@ -21,3 +21,12 @@ export const db = new Proxy({} as ReturnType<typeof drizzle<typeof schema>>, {
     return (getDb() as unknown as Record<string | symbol, unknown>)[prop];
   },
 });
+
+/** True when a query failed on a unique constraint (Postgres 23505), however the driver wrapped it. */
+export function isUniqueViolation(error: unknown): boolean {
+  for (let cause = error, depth = 0; cause && typeof cause === "object" && depth < 5; depth += 1) {
+    if ((cause as { code?: unknown }).code === "23505") return true;
+    cause = (cause as { cause?: unknown }).cause;
+  }
+  return false;
+}

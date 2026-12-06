@@ -1,13 +1,12 @@
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { foodOrders, type OrderStatusLog } from "@/lib/schema";
-import { authenticatedCafeUser } from "@/lib/cafeSession";
-import { verifyAdminSession } from "@/lib/adminSession";
+import { paidOrder, staffOrderColumns } from "@/lib/foodOrderQueue";
 
 export const ORDER_TRANSITIONS: Record<string, string[]> = {
   preparing: ["pending"],
   completed: ["preparing"],
-  // Cancellation is an exceptional, admin-only action (refunds are handled manually by the theatre).
+  // Cancellation is an exceptional, admin-only action; the admin chooses whether to refund.
   cancelled: ["pending", "preparing"],
 };
 
@@ -17,62 +16,24 @@ export type OrderActor = {
   id?: number;
 };
 
-export async function resolveActorFromRequest(
-  request: Request,
-  bodyStaffName?: string
-): Promise<OrderActor> {
-  const cookieHeader = request.headers.get("cookie") || "";
-  const cookies = Object.fromEntries(
-    cookieHeader
-      .split(";")
-      .map((c) => c.trim().split("="))
-      .filter((parts) => parts.length >= 2)
-      .map(([k, ...v]) => [k, decodeURIComponent(v.join("="))])
-  );
+/**
+ * The order's status log with `entry` appended, as one SQL expression so concurrent writers
+ * (staff accepting while the customer fixes their seat) never overwrite each other's entries.
+ * Orders from before logs existed get their "placed" entry rebuilt first.
+ */
+export function appendStatusLog(entry: SQL): SQL {
+  return sql`(case when jsonb_typeof(${foodOrders.statusLogs}) = 'array' and jsonb_array_length(${foodOrders.statusLogs}) > 0
+    then ${foodOrders.statusLogs}
+    else jsonb_build_array(jsonb_build_object(
+      'action', 'placed', 'status', 'pending', 'actorType', 'customer',
+      'actorName', coalesce(nullif(trim(${foodOrders.customerName}), ''), 'Customer'),
+      'timestamp', to_char(coalesce(${foodOrders.paidAt}, ${foodOrders.createdAt}), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'note', 'Order placed online · Delivering to ' || ${foodOrders.seat}))
+    end) || jsonb_build_array(${entry})`;
+}
 
-  // 1. Check cafe staff session
-  const cafeToken = cookies["cafe-session"];
-  if (cafeToken) {
-    try {
-      const user = await authenticatedCafeUser(cafeToken);
-      if (user) {
-        return {
-          type: "staff",
-          id: user.id,
-          name: user.name,
-        };
-      }
-    } catch {
-      // Continue to next check
-    }
-  }
-
-  // 2. Check admin session
-  const adminToken = cookies["admin-session"];
-  if (
-    adminToken &&
-    process.env.ADMIN_PASSWORD &&
-    process.env.SESSION_SECRET &&
-    verifyAdminSession(adminToken, process.env.ADMIN_PASSWORD, process.env.SESSION_SECRET)
-  ) {
-    return {
-      type: "admin",
-      name: bodyStaffName?.trim() || "Admin",
-    };
-  }
-
-  // 3. Client explicitly provided staffName (e.g. from POS context)
-  if (bodyStaffName && bodyStaffName.trim().length > 0) {
-    return {
-      type: "staff",
-      name: bodyStaffName.trim().slice(0, 120),
-    };
-  }
-
-  return {
-    type: "staff",
-    name: "Staff Member",
-  };
+export function statusLogEntry(log: OrderStatusLog): SQL {
+  return sql`${JSON.stringify(log)}::jsonb`;
 }
 
 export type UpdateOrderOptions = {
@@ -83,145 +44,57 @@ export type UpdateOrderOptions = {
   reason?: string;
 };
 
-export async function updateOrderStatus({
-  orderId,
-  nextStatus,
-  actor,
-  note,
-  reason,
-}: UpdateOrderOptions) {
-  if (
-    !Number.isSafeInteger(orderId) ||
-    orderId < 1 ||
-    typeof nextStatus !== "string" ||
-    !ORDER_TRANSITIONS[nextStatus]
-  ) {
+function eventNote(nextStatus: string, actor: OrderActor, note?: string, reason?: string) {
+  const custom = typeof note === "string" ? note.trim().slice(0, 500) : "";
+  const why = typeof reason === "string" ? reason.trim().slice(0, 500) : "";
+  if (nextStatus === "preparing") return custom || `Order accepted and preparation started by staff: ${actor.name}`;
+  if (nextStatus === "completed") return custom || `Order fulfilled and delivered to seat by staff: ${actor.name}`;
+  return why ? `Order cancelled by staff: ${actor.name} (Reason: ${why})` : custom || `Order cancelled by staff: ${actor.name}`;
+}
+
+const ACTIONS: Record<string, OrderStatusLog["action"]> = { preparing: "accepted", completed: "completed", cancelled: "cancelled" };
+
+export async function updateOrderStatus({ orderId, nextStatus, actor, note, reason }: UpdateOrderOptions) {
+  if (!Number.isSafeInteger(orderId) || orderId < 1 || typeof nextStatus !== "string" || !Object.hasOwn(ORDER_TRANSITIONS, nextStatus)) {
     return { error: "Invalid order or status transition.", status: 400 };
   }
-
   if (nextStatus === "cancelled" && actor.type !== "admin") {
     return { error: "Only an admin can cancel an order. Cafe staff must accept every order.", status: 403 };
   }
 
   const db = getDb();
-
-  // Find the order
-  const [currentOrder] = await db
-    .select()
-    .from(foodOrders)
-    .where(
-      and(
-        eq(foodOrders.id, orderId),
-        eq(foodOrders.paymentStatus, "paid"),
-        isNotNull(foodOrders.paidAt),
-        isNotNull(foodOrders.razorpayPaymentId)
-      )
-    )
-    .limit(1);
-
-  if (!currentOrder) {
-    return { error: "Order not found or payment not confirmed.", status: 404 };
-  }
-
-  const allowedPriorStatuses = ORDER_TRANSITIONS[nextStatus];
-  if (!allowedPriorStatuses.includes(currentOrder.status)) {
-    if (nextStatus === "cancelled" && currentOrder.status === "completed") {
-      return {
-        error: `Order #${orderId} has already been delivered and cannot be cancelled.`,
-        status: 409,
-      };
-    }
-    return {
-      error: `Order #${orderId} is currently "${currentOrder.status}" and cannot transition to "${nextStatus}".`,
-      status: 409,
-    };
-  }
-
   const now = new Date();
-  const timestampIso = now.toISOString();
-
-  // Initialize or copy existing status logs
-  const existingLogs: OrderStatusLog[] =
-    Array.isArray(currentOrder.statusLogs) && currentOrder.statusLogs.length > 0
-      ? [...currentOrder.statusLogs]
-      : [
-          {
-            action: "placed",
-            status: "pending",
-            actorType: "customer",
-            actorName: currentOrder.customerName?.trim() || "Customer",
-            timestamp: (currentOrder.paidAt || currentOrder.createdAt).toISOString(),
-            note: `Order placed online · Delivering to ${currentOrder.seat}`,
-          },
-        ];
-
-  // Determine action and specific note based on nextStatus
-  let action: OrderStatusLog["action"] = "accepted";
-  let eventNote = note?.trim();
-
-  if (nextStatus === "preparing") {
-    action = "accepted";
-    eventNote = eventNote || `Order accepted and preparation started by staff: ${actor.name}`;
-  } else if (nextStatus === "completed") {
-    action = "completed";
-    eventNote = eventNote || `Order fulfilled and delivered to seat by staff: ${actor.name}`;
-  } else if (nextStatus === "cancelled") {
-    action = "cancelled";
-    eventNote =
-      reason?.trim()
-        ? `Order cancelled by staff: ${actor.name} (Reason: ${reason.trim()})`
-        : eventNote || `Order cancelled by staff: ${actor.name}`;
-  }
-
-  const newLogEntry: OrderStatusLog = {
-    action,
+  const entry: OrderStatusLog = {
+    action: ACTIONS[nextStatus],
     status: nextStatus,
     actorType: actor.type,
     actorName: actor.name,
     actorId: actor.id,
-    timestamp: timestampIso,
-    note: eventNote,
+    timestamp: now.toISOString(),
+    note: eventNote(nextStatus, actor, note, reason),
   };
+  const actorFields =
+    nextStatus === "preparing" ? { acceptedBy: actor.name, acceptedAt: now }
+      : nextStatus === "completed" ? { completedBy: actor.name, completedAt: now }
+        : { cancelledBy: actor.name, cancelledAt: now };
 
-  existingLogs.push(newLogEntry);
+  // Check and change in one statement: the WHERE clause is the transition rule, so two staff
+  // pressing at once can never both win.
+  const [updated] = await db.update(foodOrders)
+    .set({ status: nextStatus, updatedAt: now, statusLogs: appendStatusLog(statusLogEntry(entry)), ...actorFields })
+    .where(and(eq(foodOrders.id, orderId), paidOrder, inArray(foodOrders.status, ORDER_TRANSITIONS[nextStatus])))
+    .returning(staffOrderColumns);
+  if (updated) return { order: updated, status: 200 };
 
-  // Build the update payload
-  const updateFields: Partial<typeof foodOrders.$inferInsert> = {
-    status: nextStatus,
-    updatedAt: now,
-    statusLogs: existingLogs,
-  };
-
-  if (nextStatus === "preparing") {
-    updateFields.acceptedBy = actor.name;
-    updateFields.acceptedAt = now;
-  } else if (nextStatus === "completed") {
-    updateFields.completedBy = actor.name;
-    updateFields.completedAt = now;
-  } else if (nextStatus === "cancelled") {
-    updateFields.cancelledBy = actor.name;
-    updateFields.cancelledAt = now;
+  // Rare path: work out why, for a useful message.
+  const [current] = await db.select({ status: foodOrders.status }).from(foodOrders)
+    .where(and(eq(foodOrders.id, orderId), paidOrder)).limit(1);
+  if (!current) return { error: "Order not found or payment not confirmed.", status: 404 };
+  if (nextStatus === "cancelled" && current.status === "completed") {
+    return { error: `Order #${orderId} has already been delivered and cannot be cancelled.`, status: 409 };
   }
-
-  // Concurrency guard: Ensure status hasn't changed since we read it
-  const [updated] = await db
-    .update(foodOrders)
-    .set(updateFields)
-    .where(
-      and(
-        eq(foodOrders.id, orderId),
-        eq(foodOrders.status, currentOrder.status),
-        eq(foodOrders.paymentStatus, "paid")
-      )
-    )
-    .returning();
-
-  if (!updated) {
-    return {
-      error: "Order was updated concurrently by another staff member. Please refresh the queue.",
-      status: 409,
-    };
+  if (current.status === nextStatus) {
+    return { error: `Order #${orderId} was already updated by another staff member. Please refresh the queue.`, status: 409 };
   }
-
-  return { order: updated, status: 200 };
+  return { error: `Order #${orderId} is currently "${current.status}" and cannot transition to "${nextStatus}".`, status: 409 };
 }

@@ -31,7 +31,7 @@ export async function authenticatedCafeUser(token: string | undefined) {
   const id = verifyCafeSession(token, process.env.SESSION_SECRET);
   if (!id) return null;
   const { getDb } = await import("@/lib/db");
-  const [user] = await getDb().select({ id: cafeUsers.id, name: cafeUsers.name, isActive: cafeUsers.isActive })
+  const [user] = await getDb().select({ id: cafeUsers.id, name: cafeUsers.name, role: cafeUsers.role, isActive: cafeUsers.isActive })
     .from(cafeUsers).where(eq(cafeUsers.id, id)).limit(1);
-  return user?.isActive ? { id: user.id, name: user.name } : null;
+  return user?.isActive ? { id: user.id, name: user.name, isAdmin: user.role === "admin" } : null;
 }

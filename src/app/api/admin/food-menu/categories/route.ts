@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { foodCategories } from "@/lib/schema";
-import { invalidatePublicFoodMenu, loadFoodMenu } from "@/lib/foodMenuDb";
+import { invalidatePublicFoodMenu, loadAdminFoodMenu } from "@/lib/foodMenuDb";
 import { parseCategoryInput } from "@/lib/foodMenuValidation";
 
 export async function GET() {
   try {
-    const menu = await loadFoodMenu(true);
+    const menu = await loadAdminFoodMenu();
     return NextResponse.json(menu, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("Unable to load admin food menu", error);
+    console.error("Unable to load admin food menu", error instanceof Error ? error.name : "UnknownError");
     return NextResponse.json({ error: "Unable to load the cafe menu." }, { status: 500 });
   }
 }

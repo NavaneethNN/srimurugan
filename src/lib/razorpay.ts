@@ -16,11 +16,69 @@ export class RazorpayAuthError extends Error {
   }
 }
 
+// Payments cannot be taken because the server is not set up correctly (missing keys, or test
+// keys on the live site). The customer sees a generic "unavailable" message; the log says why.
+export class RazorpayConfigError extends Error {
+  constructor(readonly reason: string) {
+    super("Online payments are temporarily unavailable. Please try again shortly or ask the cafe staff.");
+  }
+}
+
+// Razorpay refused a request (HTTP 4xx/5xx). `description` is Razorpay's own explanation, e.g.
+// "Your account does not have enough balance to carry out the refund operation." It is safe to
+// show to admins, never to customers.
+export class RazorpayRequestError extends Error {
+  override name = "RazorpayRequestError";
+  constructor(readonly httpStatus: number, readonly description: string | null) {
+    super("Payment service is temporarily unavailable. Please try again.");
+  }
+}
+
+type RazorpayEnv = Partial<Record<
+  "RAZORPAY_KEY_ID" | "RAZORPAY_KEY_SECRET" | "RAZORPAY_TEST_API_KEY" | "RAZORPAY_TEST_API_SECRET" |
+  "RAZORPAY_ALLOW_TEST_MODE" | "VERCEL_ENV" | "NODE_ENV", string>>;
+
+/** The public production site: Vercel's production deployment, or a self-hosted `next start`. */
+function isLiveDeployment(env: RazorpayEnv) {
+  return env.VERCEL_ENV ? env.VERCEL_ENV === "production" : env.NODE_ENV === "production";
+}
+
+/**
+ * Picks the Razorpay key pair. On the live site a test key is refused: a test-mode "payment" moves
+ * no money, so accepting one would give food away. RAZORPAY_ALLOW_TEST_MODE=true lifts this for a
+ * deliberate test-mode launch.
+ */
+export function resolveRazorpayCredentials(env: RazorpayEnv = process.env as RazorpayEnv) {
+  const keyId = (env.RAZORPAY_KEY_ID || env.RAZORPAY_TEST_API_KEY)?.trim();
+  const keySecret = (env.RAZORPAY_KEY_SECRET || env.RAZORPAY_TEST_API_SECRET)?.trim();
+  if (!keyId || !keySecret) throw new RazorpayConfigError("Razorpay API keys are not set (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET).");
+  const mode = keyId.startsWith("rzp_live_") ? "live" : keyId.startsWith("rzp_test_") ? "test" : "unknown";
+  if (isLiveDeployment(env) && mode !== "live" && env.RAZORPAY_ALLOW_TEST_MODE !== "true") {
+    throw new RazorpayConfigError(
+      `The live site has a ${mode} Razorpay key, so checkout is switched off. Set live keys in RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET, ` +
+      "or set RAZORPAY_ALLOW_TEST_MODE=true if test payments on the live site are intended.",
+    );
+  }
+  return { keyId, keySecret, mode };
+}
+
+let loggedConfigProblem = false;
+
 function credentials() {
-  const keyId = (process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_TEST_API_KEY)?.trim();
-  const keySecret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_TEST_API_SECRET)?.trim();
-  if (!keyId || !keySecret) throw new Error("Razorpay credentials are missing");
-  return { keyId, keySecret };
+  try {
+    return resolveRazorpayCredentials();
+  } catch (error) {
+    if (error instanceof RazorpayConfigError && !loggedConfigProblem) {
+      loggedConfigProblem = true;
+      console.error(`Razorpay is misconfigured: ${error.reason}`);
+    }
+    throw error;
+  }
+}
+
+/** Throws RazorpayConfigError when checkout cannot run with the current server settings. */
+export function assertRazorpayConfigured() {
+  credentials();
 }
 
 export function razorpayKeyId() {
@@ -48,8 +106,10 @@ async function requestRazorpay<T>(path: string, method = "GET", body?: object): 
     throw new RazorpayAuthError();
   }
   if (!response.ok) {
-    console.error("Razorpay API request failed", method, path, response.status);
-    throw new Error("Payment service is temporarily unavailable. Please try again.");
+    const failure = await response.json().catch(() => null) as { error?: { description?: unknown } } | null;
+    const description = typeof failure?.error?.description === "string" ? failure.error.description.slice(0, 300) : null;
+    console.error("Razorpay API request failed", method, path, response.status, description ?? "");
+    throw new RazorpayRequestError(response.status, description);
   }
   return response.json() as Promise<T>;
 }
@@ -103,5 +163,26 @@ export async function captureRazorpayPayment(paymentId: string, amount: number) 
   return requestRazorpay<RazorpayPayment>(`/payments/${encodeURIComponent(paymentId)}/capture`, "POST", {
     amount,
     currency: "INR",
+  });
+}
+
+export type RazorpayRefund = {
+  id: string;
+  payment_id: string;
+  amount: number;
+  status: "pending" | "processed" | "failed";
+};
+
+/** Refunds already made on a payment, so a retry can tell a refund that went through. */
+export async function fetchPaymentRefunds(paymentId: string) {
+  return requestRazorpay<{ items: RazorpayRefund[] }>(`/payments/${encodeURIComponent(paymentId)}/refunds?count=100`);
+}
+
+export async function createRazorpayRefund(paymentId: string, amountPaise: number, receipt: string, notes: Record<string, string>) {
+  return requestRazorpay<RazorpayRefund>(`/payments/${encodeURIComponent(paymentId)}/refund`, "POST", {
+    amount: amountPaise,
+    speed: "normal",
+    receipt,
+    notes,
   });
 }

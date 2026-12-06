@@ -3,6 +3,7 @@
 import { ChangeEvent, DragEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import AdminNav from "@/components/AdminNav";
+import { MAX_UPLOAD_BYTES } from "@/lib/imageUpload";
 
 interface Showtime {
   id?: number;
@@ -111,8 +112,8 @@ export default function MoviesManagement() {
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      setMessage({ type: "error", text: "File size exceeds 10 MB limit. Please select a smaller image." });
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setMessage({ type: "error", text: "The image is larger than 4 MB. Please choose a smaller one." });
       return;
     }
 
@@ -558,7 +559,7 @@ export default function MoviesManagement() {
                               <span>Browse File to Upload</span>
                             </button>
                             <span className="block mt-1 text-xs text-[#4a5568]">
-                              or drag and drop here (JPG, PNG, WebP up to 10MB)
+                              or drag and drop here (JPG, PNG, WebP up to 4 MB)
                             </span>
                           </div>
                         </>
@@ -826,7 +827,7 @@ export default function MoviesManagement() {
                               <span>Browse File to Upload</span>
                             </button>
                             <span className="block mt-1 text-xs text-[#4a5568]">
-                              or drag and drop here (JPG, PNG, WebP up to 10MB)
+                              or drag and drop here (JPG, PNG, WebP up to 4 MB)
                             </span>
                           </div>
                         </>

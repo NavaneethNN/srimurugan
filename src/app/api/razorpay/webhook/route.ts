@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { foodOrders } from "@/lib/schema";
-import { confirmFoodPayment } from "@/lib/foodPayment";
+import { confirmFoodPayment, settleExtraPayment } from "@/lib/foodPayment";
 import { verifyRazorpayWebhook } from "@/lib/razorpay";
 import { readTextBody, RequestTooLargeError } from "@/lib/requestBody";
 
@@ -35,14 +35,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true });
   }
   try {
-    const [order] = await getDb().select().from(foodOrders).where(eq(foodOrders.razorpayOrderId, razorpayOrderId)).limit(1);
-    if (!order || !order.amountPaise || order.paymentStatus === "paid") {
+    const [order] = await getDb()
+      .select({ id: foodOrders.id, amountPaise: foodOrders.amountPaise, paymentStatus: foodOrders.paymentStatus, razorpayPaymentId: foodOrders.razorpayPaymentId })
+      .from(foodOrders).where(eq(foodOrders.razorpayOrderId, razorpayOrderId)).limit(1);
+    if (!order || !order.amountPaise) return NextResponse.json({ ok: true });
+    if (order.paymentStatus === "paid") {
+      // A second captured payment for a paid order is refunded to the customer.
+      if (data.event === "payment.captured" && order.razorpayPaymentId !== paymentId) {
+        await settleExtraPayment(order.id, razorpayOrderId, paymentId);
+      }
       return NextResponse.json({ ok: true });
     }
-    const confirmed = await confirmFoodPayment(order.id, razorpayOrderId, paymentId, order.amountPaise);
-    // Return 200 even when the payment isn't captured yet — a non-2xx response causes Razorpay
-    // to retry indefinitely. The payment.captured event will confirm it once capture completes.
-    if (!confirmed) return NextResponse.json({ ok: true });
+    // 200 even when the payment is not captured yet: a non-2xx makes Razorpay retry for days,
+    // and the payment.captured event confirms it once capture completes.
+    await confirmFoodPayment(order.id, razorpayOrderId, paymentId, order.amountPaise);
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("Razorpay webhook processing failed", error instanceof Error ? error.name : "UnknownError");

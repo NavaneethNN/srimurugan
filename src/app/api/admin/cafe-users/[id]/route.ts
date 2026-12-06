@@ -1,127 +1,96 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
-import { cafeUsers } from "@/lib/schema";
 import { eq } from "drizzle-orm";
-import { cookies } from "next/headers";
-import { verifyAdminSession } from "@/lib/adminSession";
-import { hashPin, verifyPin } from "@/lib/cafeAuth";
+import { getDb, isUniqueViolation } from "@/lib/db";
+import { cafeUsers } from "@/lib/schema";
+import { hashPassword } from "@/lib/cafeAuth";
+import { ADMIN_ROLE, authenticatedAdmin, isUserRole, STAFF_ROLE } from "@/lib/adminAuth";
+import {
+  accountProblem, parseStaffId, parseStaffInput, publicStaffColumns, usernameTakenMessage,
+} from "@/lib/cafeUsers";
+import { readJsonBody, RequestTooLargeError } from "@/lib/requestBody";
 
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
-const SESSION_SECRET = process.env.SESSION_SECRET;
+// Admin-only: proxy.ts guards every /api/admin route. An admin cannot remove their own admin
+// access (demote, deactivate or delete themselves), so there is always at least one admin left:
+// whoever makes the change is an active admin who stays one.
+type Context = { params: Promise<{ id: string }> };
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+const OWN_ACCOUNT = "You cannot remove your own admin access. Ask another admin to do it.";
+
+async function signedInAdminId(request: NextRequest) {
+  return (await authenticatedAdmin(request.cookies.get("admin-session")?.value))?.id ?? null;
+}
+
+export async function PATCH(request: NextRequest, { params }: Context) {
+  const userId = parseStaffId((await params).id);
+  if (!userId) return NextResponse.json({ error: "Invalid user ID" }, { status: 400 });
+  let body: unknown;
   try {
-    const cookieStore = await cookies();
-    const adminSession = cookieStore.get("admin-session");
-    
-    if (!ADMIN_PASSWORD || !SESSION_SECRET || !verifyAdminSession(adminSession?.value, ADMIN_PASSWORD, SESSION_SECRET)) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    body = await readJsonBody(request, 2_048);
+  } catch (error) {
+    if (error instanceof RequestTooLargeError) return NextResponse.json({ error: "Request is too large." }, { status: 413 });
+    throw error;
+  }
+  const input = parseStaffInput(body, "update");
+  if (typeof input === "string") return NextResponse.json({ error: input }, { status: 400 });
+
+  try {
+    const db = getDb();
+    const [[current], actorId] = await Promise.all([
+      db.select({ role: cafeUsers.role, username: cafeUsers.username, passwordHash: cafeUsers.passwordHash })
+        .from(cafeUsers).where(eq(cafeUsers.id, userId)).limit(1),
+      signedInAdminId(request),
+    ]);
+    if (!current) return NextResponse.json({ error: "User not found" }, { status: 404 });
+    if (!actorId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const role = input.role ?? (isUserRole(current.role) ? current.role : STAFF_ROLE);
+    const isAdmin = role === ADMIN_ROLE;
+    if (userId === actorId && (!isAdmin || input.isActive === false)) {
+      return NextResponse.json({ error: OWN_ACCOUNT }, { status: 409 });
     }
-
-    const { id } = await params;
-    const userId = parseInt(id, 10);
-
-    if (isNaN(userId)) {
-      return NextResponse.json({ error: "Invalid user ID" }, { status: 400 });
-    }
-
-    const body = await request.json();
-    const updates: Record<string, unknown> = {};
-
-    if (body.name !== undefined) {
-      if (typeof body.name !== "string" || !body.name.trim()) {
-        return NextResponse.json({ error: "Name cannot be empty" }, { status: 400 });
-      }
-      updates.name = body.name.trim();
-    }
-    if (body.pin !== undefined && body.pin !== "") {
-      if (typeof body.pin !== "string" || !/^\d{4,6}$/.test(body.pin)) {
-        return NextResponse.json({ error: "PIN must be 4-6 digits" }, { status: 400 });
-      }
-
-      // Check if another active staff member already has this raw PIN
-      const db = getDb();
-      const activeUsers = await db.select({
-        id: cafeUsers.id,
-        name: cafeUsers.name,
-        pin: cafeUsers.pin,
-      })
-      .from(cafeUsers)
-      .where(eq(cafeUsers.isActive, true));
-
-      const duplicate = activeUsers.find((u) => u.id !== userId && verifyPin(body.pin, u.pin));
-      if (duplicate) {
-        return NextResponse.json(
-          { error: `This PIN is already assigned to "${duplicate.name}". Each staff member must have a unique PIN.` },
-          { status: 409 }
-        );
-      }
-
-      updates.pin = hashPin(body.pin);
-    }
-    if (body.isActive !== undefined) updates.isActive = Boolean(body.isActive);
-    updates.updatedAt = new Date();
-
-    const [user] = await getDb().update(cafeUsers)
-      .set(updates)
-      .where(eq(cafeUsers.id, userId))
-      .returning({
-        id: cafeUsers.id,
-        name: cafeUsers.name,
-        isActive: cafeUsers.isActive,
-        lastLoginAt: cafeUsers.lastLoginAt,
-        createdAt: cafeUsers.createdAt,
-        updatedAt: cafeUsers.updatedAt,
-      });
-
-    if (!user) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
-    }
-
-    return NextResponse.json({
-      user,
-      pinUpdated: Boolean(body.pin !== undefined && body.pin !== ""),
+    const problem = accountProblem({
+      role,
+      username: input.username ?? current.username,
+      hasPassword: Boolean(input.password || current.passwordHash),
     });
-  } catch (error: unknown) {
-    console.error("Error updating cafe user:", error);
-    if (error && typeof error === "object" && "code" in error && error.code === "23505") {
-      return NextResponse.json({ error: "PIN already exists" }, { status: 409 });
-    }
-    const message = error instanceof Error ? error.message : "Failed to update cafe user";
-    return NextResponse.json({ error: message }, { status: 500 });
+    if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+
+    const passwordHash = isAdmin && input.password ? await hashPassword(input.password) : undefined;
+    const [user] = await db.update(cafeUsers)
+      .set({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        role,
+        // Forgotten PIN: cleared, so the staff member creates a new one at their next sign-in.
+        ...(input.resetPin ? { pin: null } : {}),
+        ...(input.username ? { username: input.username } : {}),
+        // Staff have no back-office sign-in: taking the admin role away removes the password.
+        ...(isAdmin ? (passwordHash ? { passwordHash } : {}) : { passwordHash: null }),
+        updatedAt: new Date(),
+      })
+      .where(eq(cafeUsers.id, userId))
+      .returning(publicStaffColumns);
+    if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+    return NextResponse.json({ user, pinReset: Boolean(input.resetPin), passwordUpdated: Boolean(passwordHash) });
+  } catch (error) {
+    if (isUniqueViolation(error)) return NextResponse.json({ error: usernameTakenMessage(input.username ?? "") }, { status: 409 });
+    console.error("Error updating cafe user", error);
+    return NextResponse.json({ error: "Failed to update the user." }, { status: 500 });
   }
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(request: NextRequest, { params }: Context) {
+  const userId = parseStaffId((await params).id);
+  if (!userId) return NextResponse.json({ error: "Invalid user ID" }, { status: 400 });
   try {
-    const cookieStore = await cookies();
-    const adminSession = cookieStore.get("admin-session");
-    
-    if (!ADMIN_PASSWORD || !SESSION_SECRET || !verifyAdminSession(adminSession?.value, ADMIN_PASSWORD, SESSION_SECRET)) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const { id } = await params;
-    const userId = parseInt(id, 10);
-
-    if (isNaN(userId)) {
-      return NextResponse.json({ error: "Invalid user ID" }, { status: 400 });
-    }
-
+    const actorId = await signedInAdminId(request);
+    if (!actorId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (actorId === userId) return NextResponse.json({ error: OWN_ACCOUNT }, { status: 409 });
     const [deleted] = await getDb().delete(cafeUsers).where(eq(cafeUsers.id, userId)).returning({ id: cafeUsers.id });
-    if (!deleted) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
-    }
-
+    if (!deleted) return NextResponse.json({ error: "User not found" }, { status: 404 });
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Error deleting cafe user:", error);
-    return NextResponse.json({ error: "Failed to delete cafe user" }, { status: 500 });
+    console.error("Error deleting cafe user", error);
+    return NextResponse.json({ error: "Failed to delete the user." }, { status: 500 });
   }
 }

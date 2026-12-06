@@ -28,6 +28,11 @@ export async function POST(request: NextRequest) {
   }
   if (!cinemaId || cinemaId.length > 20) return NextResponse.json({ error: "Enter the Vista Cinema ID." }, { status: 400 });
   if (!token) return NextResponse.json({ error: "Enter the Vista Connect API token." }, { status: 400 });
+  // The saved token is only ever sent to the address it was saved for: a new address needs the
+  // token typed again, so a changed address can never be used to collect the stored token.
+  if (!typedToken && settings.baseUrl && baseUrl !== settings.baseUrl) {
+    return NextResponse.json({ error: "You changed the Vista address. Enter the API token again." }, { status: 400 });
+  }
   if (token.length > 512) return NextResponse.json({ error: "That API token looks too long." }, { status: 400 });
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: "Enter a valid email or leave it blank." }, { status: 400 });
   if (tenantId.length > 80) return NextResponse.json({ error: "Tenant ID is too long." }, { status: 400 });

@@ -4,7 +4,9 @@ import { getDb } from "@/lib/db";
 import { appSettings } from "@/lib/schema";
 
 // Stored connection settings for the Vista POS integration. The Connect API token is kept
-// encrypted (AES-256-GCM, key derived from SESSION_SECRET) and never leaves the server.
+// encrypted (AES-256-GCM) and never leaves the server. The key comes from VISTA_ENCRYPTION_KEY
+// when set ("v2" tokens), else from SESSION_SECRET ("v1"), so rotating SESSION_SECRET to sign
+// everyone out does not lose the Vista token once VISTA_ENCRYPTION_KEY is set.
 
 const SETTINGS_KEY = "vista";
 
@@ -47,29 +49,32 @@ export function vistaItemKey(productId: number, variantId: string) {
   return `${productId}:${variantId}`;
 }
 
-function encryptionKey() {
-  const secret = process.env.SESSION_SECRET;
-  if (!secret) throw new Error("SESSION_SECRET is not set");
+type KeyVersion = "v1" | "v2";
+
+function encryptionKey(version: KeyVersion) {
+  const secret = version === "v2" ? process.env.VISTA_ENCRYPTION_KEY : process.env.SESSION_SECRET;
+  if (!secret) throw new Error(`${version === "v2" ? "VISTA_ENCRYPTION_KEY" : "SESSION_SECRET"} is not set`);
   return createHash("sha256").update(`vista-settings|${secret}`).digest();
 }
 
 export function encryptSecret(plain: string) {
+  const version: KeyVersion = process.env.VISTA_ENCRYPTION_KEY ? "v2" : "v1";
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(version), iv);
   const data = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
-  return ["v1", iv.toString("base64"), cipher.getAuthTag().toString("base64"), data.toString("base64")].join(".");
+  return [version, iv.toString("base64"), cipher.getAuthTag().toString("base64"), data.toString("base64")].join(".");
 }
 
 export function decryptSecret(payload: string | null) {
   if (!payload) return null;
   try {
     const [version, iv, tag, data] = payload.split(".");
-    if (version !== "v1") return null;
-    const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(iv, "base64"));
+    if (version !== "v1" && version !== "v2") return null;
+    const decipher = createDecipheriv("aes-256-gcm", encryptionKey(version), Buffer.from(iv, "base64"));
     decipher.setAuthTag(Buffer.from(tag, "base64"));
     return Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]).toString("utf8");
   } catch {
-    // Wrong/rotated SESSION_SECRET: treat as "no token" so the admin re-enters it.
+    // Wrong or rotated key: treat as "no token" so the admin re-enters it.
     return null;
   }
 }

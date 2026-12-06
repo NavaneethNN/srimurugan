@@ -19,7 +19,7 @@ export default function CancellationPolicyPage() {
         },
         {
           title: "Incorrect seat number",
-          content: <p>Orders with a wrong screen or seat number may be cancelled by the theatre. No refund will be made for a cancellation caused by an incorrect seat number, except where required by applicable law. Check your details carefully before submitting your order.</p>,
+          content: <p>Orders with a wrong seat number may be cancelled by the theatre. No refund will be made for a cancellation caused by an incorrect seat number, except where required by applicable law. Check your details carefully before submitting your order.</p>,
         },
         {
           title: "Service time",

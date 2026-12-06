@@ -3,9 +3,11 @@
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { formatPrice, type FoodCategory, type FoodOrderItem, type FoodProduct } from "@/lib/foodMenu";
+import { formatPrice, vegSymbol, type FoodCategory, type FoodOrderItem, type FoodProduct } from "@/lib/foodMenu";
 import { recommendAddOns, recommendVariantUpgrade } from "@/lib/foodRecommendations";
 import { normalizeSeat, seatError as validateSeat } from "@/lib/seat";
+import { normalizeIndianMobile } from "@/lib/phone";
+import { canOptimizeImage } from "@/lib/imageHosts";
 import { matchSeat, type SeatLayout } from "@/lib/seatLayout";
 import SeatPicker from "@/components/SeatPicker";
 import { lockBodyScroll, unlockBodyScroll, forceUnlockBodyScroll } from "@/lib/scrollLock";
@@ -64,6 +66,8 @@ function formatCountdown(totalSeconds: number) {
 }
 
 const orderStatusSteps = ["pending", "preparing", "completed"];
+const isFinalStatus = (status: string) => status === "completed" || status === "cancelled";
+const ORDER_POLL_MS = 5_000;
 
 function confirmationFrom(result: ConfirmationPayload, receivedAt: number): Confirmation {
   const isPending = result.order.status === "pending";
@@ -98,12 +102,14 @@ const pendingPaymentKey = "srimurugan-pending-payment-v1";
 type CheckoutDetails = { orderId: number; razorpayOrderId: string; keyId: string; amountPaise: number; currency: string };
 type PendingCheckout = {
   checkoutKey: string;
-  payload: { customerName: string; seat: string; items: { productId: number; variantId: string; quantity: number }[] };
+  payload: { customerName: string; customerPhone?: string; seat: string; items: { productId: number; variantId: string; quantity: number }[] };
   checkout?: CheckoutDetails;
   createdAt?: number;
 };
 const pendingCheckoutKey = "srimurugan-pending-checkout-v1";
 const customerProfileKey = "srimurugan-customer-profile-v1";
+
+type OrderingState = { open: boolean; message: string };
 
 type RazorpayCheckout = { open: () => void; on: (event: string, callback: (response: unknown) => void) => void };
 type RazorpayConstructor = new (options: Record<string, unknown>) => RazorpayCheckout;
@@ -152,7 +158,9 @@ function keepFocusInside(event: KeyboardEvent, dialogLabel: string) {
   }
 }
 
-const isProductVeg = (product: FoodProduct) => product.isVeg !== false;
+/** true veg, false non-veg, null no symbol (a dessert or beverage not marked either way). */
+const vegSymbolOf = (product: FoodProduct) => vegSymbol(product.itemType, product.isVeg);
+const isPricedVariant = (variant: FoodProduct["variants"][number]) => variant.pricePaise !== null && variant.pricePaise > 0;
 
 function ProductImage({ product, sizes }: { product: FoodProduct; sizes: string }) {
   return product.imageUrl ? (
@@ -161,7 +169,7 @@ function ProductImage({ product, sizes }: { product: FoodProduct; sizes: string 
       alt={product.name}
       fill
       sizes={sizes}
-      unoptimized={product.imageUrl.startsWith("https://")}
+      unoptimized={!canOptimizeImage(product.imageUrl)}
       className="object-cover transition-transform duration-300 group-hover:scale-105"
     />
   ) : (
@@ -195,6 +203,10 @@ export default function OrderFood() {
 
   // Customer & Seating details
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  // Whether the cafe is taking online orders (staff can pause it; it also closes when no staff
+  // screen is open). The server re-checks at checkout, so this only drives the UI.
+  const [ordering, setOrdering] = useState<OrderingState>({ open: true, message: "" });
   const [seat, setSeat] = useState("");
   const [seatConfirmed, setSeatConfirmed] = useState(false);
 
@@ -260,8 +272,12 @@ export default function OrderFood() {
     try {
       const savedProfile = JSON.parse(localStorage.getItem(customerProfileKey) || "{}");
       if (savedProfile.name && typeof savedProfile.name === "string") setName(savedProfile.name);
+      if (savedProfile.phone && typeof savedProfile.phone === "string") setPhone(savedProfile.phone);
       // Seats change with every show, so never pre-fill a previous seat.
-      localStorage.setItem(customerProfileKey, JSON.stringify({ name: typeof savedProfile.name === "string" ? savedProfile.name : "" }));
+      localStorage.setItem(customerProfileKey, JSON.stringify({
+        name: typeof savedProfile.name === "string" ? savedProfile.name : "",
+        phone: typeof savedProfile.phone === "string" ? savedProfile.phone : "",
+      }));
     } catch {
       // Profile storage optional
     }
@@ -326,19 +342,28 @@ export default function OrderFood() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPayment]);
 
-  // Poll active order
+  // Poll the customer's orders while any is still open. Polling pauses while the tab is hidden
+  // (it refreshes at once on return) and stops when every order is delivered or cancelled.
   useEffect(() => {
     let cancelled = false;
+    let timer: number | null = null;
+    let settled = false;
     const originalTitle = document.title;
     async function refreshOrderStatus() {
       try {
         const response = await fetch("/api/food-orders/current", { cache: "no-store" });
-        if (!response.ok) return;
+        if (!response.ok) {
+          // No order session (401) or no paid order (404): nothing to watch.
+          if (response.status === 401 || response.status === 404) settled = true;
+          return;
+        }
         const result = (await response.json()) as ConfirmationPayload;
         if (cancelled) return;
+        const others = result.otherOrders || [];
+        settled = isFinalStatus(result.order.status) && others.every((order) => isFinalStatus(order.status));
         const receivedAt = currentTime();
         setNow(receivedAt);
-        setOtherOrders(result.otherOrders || []);
+        setOtherOrders(others);
         const last = lastStatusRef.current;
         if (last && last.id === result.order.id && last.status !== result.order.status) {
           // Tell the customer their order moved on, even if the screen is dimmed or they are on another tab.
@@ -378,11 +403,28 @@ export default function OrderFood() {
         /* Keep last known */
       }
     }
-    void refreshOrderStatus();
-    const interval = confirmation?.id ? window.setInterval(() => void refreshOrderStatus(), 5_000) : null;
+    let running = false;
+    // One poll chain at a time: a check runs, then the next is scheduled only if still needed.
+    async function tick() {
+      if (running) return;
+      running = true;
+      await refreshOrderStatus();
+      running = false;
+      if (cancelled || settled || !confirmation?.id || document.visibilityState === "hidden" || timer !== null) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        void tick();
+      }, ORDER_POLL_MS);
+    }
+    function onVisibility() {
+      if (document.visibilityState === "visible" && timer === null && !settled) void tick();
+    }
+    void tick();
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
-      if (interval !== null) window.clearInterval(interval);
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [confirmation?.id]);
 
@@ -395,6 +437,7 @@ export default function OrderFood() {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Unable to load the menu.");
         if (cancelled) return;
+        if (data.ordering && typeof data.ordering.open === "boolean") setOrdering(data.ordering);
         if (data.categories && data.products) {
           cachedMenuData = { categories: data.categories, products: data.products };
         }
@@ -449,15 +492,15 @@ export default function OrderFood() {
     }
   }, [quantities, cartReady]);
 
-  // Persist customer name and seat
+  // Remember the customer's name and mobile on this device (never the seat).
   useEffect(() => {
-    if (!name) return;
+    if (!name && !phone) return;
     try {
-      localStorage.setItem(customerProfileKey, JSON.stringify({ name: name.trim() }));
+      localStorage.setItem(customerProfileKey, JSON.stringify({ name: name.trim(), phone: phone.trim() }));
     } catch {
       /* Storage optional */
     }
-  }, [name]);
+  }, [name, phone]);
 
   // Accessibility: Cart modal escape & focus trap
   useEffect(() => {
@@ -478,15 +521,17 @@ export default function OrderFood() {
     };
   }, [cartOpen]);
 
-  // Seat edit countdown timer
+  // Seat edit countdown: ticks only while the seat can still be changed.
+  const editDeadline = confirmation?.status === "pending" && confirmation.canEditSeat !== false ? confirmation.editDeadline : 0;
   useEffect(() => {
-    if (!confirmation) return;
+    if (!editDeadline || currentTime() >= editDeadline) return;
     const timer = window.setInterval(() => {
-      setNow(currentTime());
-      if (currentTime() >= confirmation.editDeadline) window.clearInterval(timer);
+      const time = currentTime();
+      setNow(time);
+      if (time >= editDeadline) window.clearInterval(timer);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [confirmation]);
+  }, [editDeadline]);
 
   // Confirmation dialog escape & focus trap
   useEffect(() => {
@@ -514,8 +559,9 @@ export default function OrderFood() {
         return false;
       }
       // Dietary match
-      if (dietaryFilter === "veg" && !isProductVeg(product)) return false;
-      if (dietaryFilter === "non-veg" && isProductVeg(product)) return false;
+      // Unmarked items appear in neither filter: someone choosing "Veg" must not get a guess.
+      if (dietaryFilter === "veg" && vegSymbolOf(product) !== true) return false;
+      if (dietaryFilter === "non-veg" && vegSymbolOf(product) !== false) return false;
       // Search match
       if (query) {
         const matchName = product.name.toLowerCase().includes(query);
@@ -530,28 +576,64 @@ export default function OrderFood() {
     });
   }, [products, activeCategory, dietaryFilter, searchQuery]);
 
-  const lines: CartLine[] = products.flatMap((product) =>
-    product.variants.flatMap((variant) => {
-      const key = lineKey(product.id, variant.id);
-      const quantity = quantities[key] || 0;
-      return quantity > 0 ? [{ product, variant, quantity, key }] : [];
-    })
+  const favourites = useMemo(
+    () => products.filter((product) => product.tag && product.variants.some(isPricedVariant)),
+    [products]
   );
 
-  const itemCount = lines.reduce((total, line) => total + line.quantity, 0);
-  const knownTotalPaise = lines.reduce((total, line) => total + (line.variant.pricePaise || 0) * line.quantity, 0);
-  const hasUnpricedItems = lines.some((line) => line.variant.pricePaise === null || line.variant.pricePaise <= 0);
-  const suggestions = recommendAddOns(
-    categories,
-    products,
-    lines.map((line) => ({ productId: line.product.id, variantId: line.variant.id })),
-    knownTotalPaise
-  );
-  const upgrade = recommendVariantUpgrade(
-    products,
-    lines.map((line) => ({ productId: line.product.id, variantId: line.variant.id, quantity: line.quantity })),
-    knownTotalPaise
-  );
+  // Products grouped by category in one pass (instead of one filter per category).
+  const productCountByCategory = useMemo(() => {
+    const totals = new Map<number, number>();
+    for (const product of products) totals.set(product.categoryId, (totals.get(product.categoryId) || 0) + 1);
+    return totals;
+  }, [products]);
+
+  const menuSections = useMemo(() => {
+    const query = searchQuery.trim();
+    if (activeCategory !== null || query) {
+      return [{ key: "results", title: query ? `Results for “${query}”` : "", items: filteredProducts }];
+    }
+    const byCategory = new Map<number, FoodProduct[]>();
+    for (const product of filteredProducts) {
+      const items = byCategory.get(product.categoryId);
+      if (items) items.push(product);
+      else byCategory.set(product.categoryId, [product]);
+    }
+    return categories.flatMap((category) => {
+      const items = byCategory.get(category.id);
+      return items ? [{ key: String(category.id), title: category.name, items }] : [];
+    });
+  }, [categories, filteredProducts, activeCategory, searchQuery]);
+
+  // Cart lines in menu order. Derived data is memoised: the page re-renders every second while
+  // the seat-change countdown runs, and none of this depends on the clock.
+  const cart = useMemo(() => {
+    const lines: CartLine[] = [];
+    if (Object.keys(quantities).length) {
+      for (const product of products) {
+        for (const variant of product.variants) {
+          const key = lineKey(product.id, variant.id);
+          const quantity = quantities[key] || 0;
+          if (quantity > 0) lines.push({ product, variant, quantity, key });
+        }
+      }
+    }
+    let itemCount = 0;
+    let knownTotalPaise = 0;
+    let hasUnpricedItems = false;
+    for (const line of lines) {
+      itemCount += line.quantity;
+      knownTotalPaise += (line.variant.pricePaise || 0) * line.quantity;
+      if (line.variant.pricePaise === null || line.variant.pricePaise <= 0) hasUnpricedItems = true;
+    }
+    const selected = lines.map((line) => ({ productId: line.product.id, variantId: line.variant.id, quantity: line.quantity }));
+    return {
+      lines, itemCount, knownTotalPaise, hasUnpricedItems,
+      suggestions: recommendAddOns(categories, products, selected, knownTotalPaise),
+      upgrade: recommendVariantUpgrade(products, selected, knownTotalPaise),
+    };
+  }, [categories, products, quantities]);
+  const { lines, itemCount, knownTotalPaise, hasUnpricedItems, suggestions, upgrade } = cart;
   const secondsLeft = confirmation ? Math.max(0, Math.ceil((confirmation.editDeadline - now) / 1000)) : 0;
   const confirmationTotalPaise =
     confirmation?.amountPaise ??
@@ -735,6 +817,7 @@ export default function OrderFood() {
       throw new Error(result.error || "Earlier checkout expired. Please start a fresh order.");
     }
     if (response.status === 202) throw new Error("Checkout is still being prepared. Please retry in a moment.");
+    noteOrderingClosed(result);
     if (!response.ok) throw new Error(result.error || "Could not check payment status.");
     if (result.paymentStatus === "paid") {
       showConfirmation(result);
@@ -743,7 +826,14 @@ export default function OrderFood() {
     return result as CheckoutDetails;
   }
 
-  async function openCheckout(details: CheckoutDetails, customerName: string, checkoutKey: string) {
+  /** The server refused because ordering closed meanwhile: reflect it in the page. */
+  function noteOrderingClosed(result: { orderingClosed?: boolean; error?: string } | null) {
+    if (!result?.orderingClosed) return false;
+    setOrdering({ open: false, message: result.error || "Online food ordering is closed right now." });
+    return true;
+  }
+
+  async function openCheckout(details: CheckoutDetails, customerName: string, checkoutKey: string, customerPhone = "") {
     const Razorpay = await loadRazorpayCheckout();
     let paymentCallbackStarted = false;
     let paymentFailed = false;
@@ -754,7 +844,7 @@ export default function OrderFood() {
       name: "Sri Murugan Cinema",
       description: `Cafe order #${details.orderId}`,
       order_id: details.razorpayOrderId,
-      prefill: { name: customerName },
+      prefill: { name: customerName, ...(customerPhone ? { contact: `+91${customerPhone}` } : {}) },
       theme: { color: "#ae7820" },
       handler: async (payment: RazorpayResponse) => {
         paymentCallbackStarted = true;
@@ -798,6 +888,7 @@ export default function OrderFood() {
         });
         const result = await response.json();
         if (response.status === 202) throw new Error("Checkout is still being prepared. Please retry in a moment.");
+        noteOrderingClosed(result);
         if (!response.ok) throw new Error(result.error || "Please try again.");
         details = result as CheckoutDetails;
       }
@@ -806,7 +897,7 @@ export default function OrderFood() {
         return;
       }
       savePendingCheckout({ ...pendingCheckout, checkout: details });
-      await openCheckout(details, pendingCheckout.payload.customerName, pendingCheckout.checkoutKey);
+      await openCheckout(details, pendingCheckout.payload.customerName, pendingCheckout.checkoutKey, pendingCheckout.payload.customerPhone);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Could not resume checkout.";
       if (
@@ -862,7 +953,8 @@ export default function OrderFood() {
       knownTotalPaise < 100 ||
       submittingRef.current ||
       pendingPayment ||
-      pendingCheckout
+      pendingCheckout ||
+      !ordering.open
     ) {
       return;
     }
@@ -874,6 +966,12 @@ export default function OrderFood() {
     const invalidSeat = seatProblem(seat);
     if (invalidSeat) {
       setError(invalidSeat);
+      setStatus("error");
+      return;
+    }
+    const mobile = normalizeIndianMobile(phone);
+    if (mobile === null) {
+      setError("Enter a valid 10-digit mobile number, or leave it blank.");
       setStatus("error");
       return;
     }
@@ -891,6 +989,7 @@ export default function OrderFood() {
         checkoutKey: crypto.randomUUID(),
         payload: {
           customerName: name.trim(),
+          customerPhone: mobile,
           seat: normalizeSeat(seat),
           items: lines.map(({ product, variant, quantity }) => ({
             productId: product.id,
@@ -907,6 +1006,11 @@ export default function OrderFood() {
       });
       const result = await response.json();
       if (response.status === 202) throw new Error("Checkout is still being prepared. Please retry in a moment.");
+      if (noteOrderingClosed(result)) {
+        // Refused before any order was created, so there is nothing to resume.
+        clearPendingCheckout();
+        throw new Error(result.error);
+      }
       if (!response.ok) {
         if (response.status >= 400 && response.status < 500) {
           // The server rejected this order outright, so there is nothing to resume or pay.
@@ -920,7 +1024,7 @@ export default function OrderFood() {
       }
       const details = result as CheckoutDetails;
       savePendingCheckout({ ...attempt, checkout: details });
-      await openCheckout(details, attempt.payload.customerName, attempt.checkoutKey);
+      await openCheckout(details, attempt.payload.customerName, attempt.checkoutKey, mobile);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Please try again.");
       setStatus("error");
@@ -977,6 +1081,21 @@ export default function OrderFood() {
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="Name for the order"
+          className="order-input"
+        />
+      </label>
+
+      {/* Mobile (optional) */}
+      <label className="block text-xs font-bold text-foreground">
+        Mobile Number <span className="font-normal text-muted">(optional)</span>
+        <input
+          type="tel"
+          inputMode="numeric"
+          maxLength={16}
+          autoComplete="tel-national"
+          value={phone}
+          onChange={(event) => setPhone(event.target.value)}
+          placeholder="10-digit mobile, so we can reach you"
           className="order-input"
         />
       </label>
@@ -1041,10 +1160,17 @@ export default function OrderFood() {
         .
       </p>
 
+      {!ordering.open && (
+        <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-center text-xs font-semibold text-amber-800">
+          {ordering.message}
+        </p>
+      )}
+
       {/* Submit Button */}
       <button
         type="submit"
         disabled={
+          !ordering.open ||
           !itemCount ||
           hasUnpricedItems ||
           knownTotalPaise < 100 ||
@@ -1277,15 +1403,7 @@ export default function OrderFood() {
   );
 
   // ── Menu presentation helpers ──
-  const isPricedVariant = (variant: FoodProduct["variants"][number]) => variant.pricePaise !== null && variant.pricePaise > 0;
-  const favourites = products.filter((product) => product.tag && product.variants.some(isPricedVariant));
   const showFavourites = favourites.length >= 2 && !searchQuery.trim() && activeCategory === null && dietaryFilter === "all";
-  const menuSections =
-    activeCategory === null && !searchQuery.trim()
-      ? categories
-          .map((category) => ({ key: String(category.id), title: category.name, items: filteredProducts.filter((product) => product.categoryId === category.id) }))
-          .filter((section) => section.items.length > 0)
-      : [{ key: "results", title: searchQuery.trim() ? `Results for “${searchQuery.trim()}”` : "", items: filteredProducts }];
 
   // ADD button, or a − n + stepper once the item is in the cart.
   function addControl(product: FoodProduct, variant: FoodProduct["variants"][number], size: "lg" | "sm" = "lg") {
@@ -1321,7 +1439,9 @@ export default function OrderFood() {
   }
 
   function vegMark(product: FoodProduct) {
-    const isVeg = isProductVeg(product);
+    // Desserts and beverages may have no symbol (e.g. not yet checked for egg): show none, never a guess.
+    const isVeg = vegSymbolOf(product);
+    if (isVeg === null) return null;
     return (
       <span
         className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border-[1.5px] bg-white ${isVeg ? "border-emerald-600" : "border-red-600"}`}
@@ -1542,6 +1662,12 @@ export default function OrderFood() {
             </p>
           )}
 
+          {!ordering.open && !menuError && (
+            <p role="status" className="mb-8 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
+              {ordering.message} You can still browse the menu.
+            </p>
+          )}
+
           {/* Main Layout: Products Grid + Sticky Cart Sidebar */}
           <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_370px] lg:items-start xl:gap-10">
             {/* Products Column */}
@@ -1599,7 +1725,7 @@ export default function OrderFood() {
                         All Items ({products.length})
                       </button>
                       {categories.map((category) => {
-                        const count = products.filter((p) => p.categoryId === category.id).length;
+                        const count = productCountByCategory.get(category.id) || 0;
                         return (
                           <button
                             key={category.id}

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import { canOptimizeImage } from "@/lib/imageHosts";
 import Reveal from "@/components/Reveal";
 
 interface UpcomingMovie {
@@ -36,6 +37,7 @@ function MovieCard({ movie, index }: { movie: UpcomingMovie; index: number }) {
         {movie.posterUrl ? (
           <Image
             src={movie.posterUrl}
+            unoptimized={!canOptimizeImage(movie.posterUrl)}
             alt={movie.title}
             fill
             className="object-cover transition-transform duration-500 group-hover:scale-105"

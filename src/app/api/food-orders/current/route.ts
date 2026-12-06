@@ -10,11 +10,16 @@ export async function GET(request: NextRequest) {
   const ids = verifyCustomerOrderSessionIds(request.cookies.get(CUSTOMER_ORDER_COOKIE)?.value, process.env.SESSION_SECRET);
   if (!ids.length) return NextResponse.json({ error: "No current order." }, { status: 401, headers: noStore });
   try {
-    const orders = await getDb().select().from(foodOrders).where(and(
+    const orders = await getDb().select({
+      id: foodOrders.id, status: foodOrders.status, customerName: foodOrders.customerName, seat: foodOrders.seat,
+      items: foodOrders.items, amountPaise: foodOrders.amountPaise, paymentStatus: foodOrders.paymentStatus,
+      paidAt: foodOrders.paidAt, razorpayPaymentId: foodOrders.razorpayPaymentId,
+    }).from(foodOrders).where(and(
       inArray(foodOrders.id, ids), eq(foodOrders.paymentStatus, "paid"),
       isNotNull(foodOrders.razorpayPaymentId), isNotNull(foodOrders.paidAt),
     ));
-    orders.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    const rank = new Map(ids.map((id, index) => [id, index]));
+    orders.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
     const [latest, ...others] = orders;
     if (!latest) return NextResponse.json({ error: "Order not found." }, { status: 404, headers: noStore });
     return NextResponse.json({

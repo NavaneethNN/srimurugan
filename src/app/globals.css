@@ -157,6 +157,13 @@ body {
   50%       { transform: translateY(5px); opacity: 0.85; }
 }
 
+/* Now Showing slideshow: fills the active thumbnail's bar; the film changes when it ends.
+   Transform only, so the browser animates it without re-layout or React re-renders. */
+@keyframes now-showing-progress {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
 /* ── Hero particles ────────────────────────────────────────────────── */
 @keyframes particle-float {
   0%   { transform: translate(0, 0) scale(1);                                           opacity: 0; }

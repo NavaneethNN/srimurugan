@@ -1,45 +1,39 @@
 import { NextRequest, NextResponse } from "next/server";
+import { refreshPublicPages } from "@/lib/refreshPages";
+import { asc } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { upcomingMovies } from "@/lib/schema";
-import { asc } from "drizzle-orm";
+import { parseUpcomingInput } from "@/lib/movieInput";
+import { readJsonBody, RequestTooLargeError } from "@/lib/requestBody";
+
+// Coming Soon movies. Admin auth is enforced by the proxy for every /api/admin route.
 
 export async function GET() {
   try {
-    const db = getDb();
-    const upcoming = await db.query.upcomingMovies.findMany({
-      orderBy: asc(upcomingMovies.releaseDate),
-    });
-
-    return NextResponse.json({ upcoming });
+    const upcoming = await getDb().query.upcomingMovies.findMany({ orderBy: asc(upcomingMovies.releaseDate) });
+    return NextResponse.json({ upcoming }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Admin upcoming list failed", error instanceof Error ? error.name : "UnknownError");
+    return NextResponse.json({ error: "Could not load upcoming movies." }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
+  let body: unknown;
   try {
-    const body = await request.json();
-    const { title, language, releaseDate, posterUrl } = body;
-
-    if (!title) {
-      return NextResponse.json({ error: "Title is required" }, { status: 400 });
-    }
-
-    const db = getDb();
-    const [movie] = await db
-      .insert(upcomingMovies)
-      .values({
-        title,
-        language,
-        releaseDate: releaseDate ? new Date(releaseDate) : null,
-        posterUrl,
-      })
-      .returning();
-
+    body = await readJsonBody(request, 16_384);
+  } catch (error) {
+    if (error instanceof RequestTooLargeError) return NextResponse.json({ error: "Request is too large." }, { status: 413 });
+    throw error;
+  }
+  const input = parseUpcomingInput(body);
+  if (typeof input === "string") return NextResponse.json({ error: input }, { status: 400 });
+  try {
+    const [movie] = await getDb().insert(upcomingMovies).values(input).returning();
+    refreshPublicPages();
     return NextResponse.json({ movie }, { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Admin upcoming create failed", error instanceof Error ? error.name : "UnknownError");
+    return NextResponse.json({ error: "Could not save the movie. Please try again." }, { status: 500 });
   }
 }

@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import Icon from "@/components/Icon";
+import { safeRedirectPath } from "@/lib/safeRedirect";
 
 export default function AdminLogin() {
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -22,14 +24,19 @@ export default function AdminLogin() {
       const res = await fetch("/api/admin/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ username, password }),
       });
 
       if (res.ok) {
-        router.push("/admin/dashboard");
+        // Back to the page that sent the admin here, if it is on this site.
+        router.push(safeRedirectPath(new URLSearchParams(window.location.search).get("redirect"), "/admin/dashboard"));
         router.refresh();
+      } else if (res.status === 401) {
+        setError("Wrong user name or password. Please try again.");
       } else {
-        setError("Invalid administrator password. Please try again.");
+        // Lockout (429) or server problem: the server says which.
+        const data = await res.json().catch(() => null);
+        setError(data?.error || "Sign-in is unavailable right now. Please try again shortly.");
       }
     } catch {
       setError("Network error communicating with server. Please try again.");
@@ -71,18 +78,38 @@ export default function AdminLogin() {
         <div className="rounded-lg border border-[#dde3ea] bg-white p-5 xs:p-6 sm:p-8 shadow-sm">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-[#1a2433]">
-                Master Password
+              <label htmlFor="admin-username" className="block text-sm font-medium text-[#1a2433]">
+                User name
+              </label>
+              <input
+                id="admin-username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="mt-2 h-11 w-full rounded-md border border-[#c9d2de] bg-white px-4 text-sm text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf] focus:ring-1 focus:ring-[#1f5fbf]/40"
+                placeholder="Your admin user name"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                autoFocus
+              />
+            </div>
+
+            <div>
+              <label htmlFor="admin-password" className="block text-sm font-medium text-[#1a2433]">
+                Password
               </label>
               <div className="relative mt-2">
                 <input
+                  id="admin-password"
+                  autoComplete="current-password"
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="h-11 w-full rounded-md border border-[#c9d2de] bg-white pl-4 pr-11 text-sm text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf] focus:ring-1 focus:ring-[#1f5fbf]/40"
-                  placeholder="Enter administrator password"
+                  placeholder="Enter your password"
                   required
-                  autoFocus
                 />
                 <button
                   type="button"

@@ -15,10 +15,13 @@ export function recommendVariantUpgrade(
   selected: { productId: number; variantId: string; quantity: number }[],
   cartTotalPaise: number,
 ): Upgrade | null {
-  const upgrades: Upgrade[] = [];
+  let best: Upgrade | null = null;
+  const byId = new Map(products.map((product) => [product.id, product]));
+  const inCart = new Set(selected.map((line) => `${line.productId}:${line.variantId}`));
   for (const item of selected) {
     if (item.quantity !== 1) continue;
-    const product = products.find((candidate) => candidate.id === item.productId && candidate.isAvailable);
+    const candidate = byId.get(item.productId);
+    const product = candidate?.isAvailable ? candidate : undefined;
     const from = product?.variants.find((variant) => variant.id === item.variantId);
     const fromSize = from && sizeOf(from.name);
     if (!product || !from || !fromSize || !from.pricePaise || from.pricePaise < 100) continue;
@@ -26,14 +29,15 @@ export function recommendVariantUpgrade(
       const toSize = sizeOf(to.name);
       if (!toSize || toSize.kind !== fromSize.kind || toSize.amount <= fromSize.amount ||
           !to.pricePaise || to.pricePaise <= from.pricePaise ||
-          selected.some((line) => line.productId === product.id && line.variantId === to.id)) continue;
+          inCart.has(`${product.id}:${to.id}`)) continue;
       if (to.pricePaise / toSize.amount >= from.pricePaise / fromSize.amount) continue;
       const additionalPaise = to.pricePaise - from.pricePaise;
       if (additionalPaise > cartTotalPaise * 0.6) continue;
-      upgrades.push({ product, from, to, additionalPaise });
+      // Cheapest upgrade wins; the first one found wins a tie.
+      if (!best || additionalPaise < best.additionalPaise) best = { product, from, to, additionalPaise };
     }
   }
-  return upgrades.sort((a, b) => a.additionalPaise - b.additionalPaise)[0] || null;
+  return best;
 }
 
 function kind(name: string) {
@@ -60,8 +64,11 @@ export function recommendAddOns(
 
   const candidates = products.flatMap((product) => {
     if (!product.isAvailable || selectedIds.has(product.id)) return [];
-    const variant = product.variants.filter((choice) => Number.isSafeInteger(choice.pricePaise) && choice.pricePaise !== null && choice.pricePaise >= 100)
-      .sort((a, b) => (a.pricePaise || 0) - (b.pricePaise || 0))[0];
+    let variant: FoodProduct["variants"][number] | undefined;
+    for (const choice of product.variants) {
+      if (Number.isSafeInteger(choice.pricePaise) && choice.pricePaise !== null && choice.pricePaise >= 100 &&
+          (!variant || choice.pricePaise < (variant.pricePaise || 0))) variant = choice;
+    }
     if (!variant) return [];
     const categoryKind = categoryKinds.get(product.categoryId) || "other";
     const priceRatio = (variant.pricePaise || 0) / cartTotalPaise;
@@ -77,10 +84,12 @@ export function recommendAddOns(
     return [{ product, variant, categoryKind, score, reason }];
   }).sort((a, b) => b.score - a.score || a.product.sortOrder - b.product.sortOrder || a.product.id - b.product.id);
 
+  // Prefer variety: skip a kind already suggested while another kind is still available.
+  const allKinds = new Set(candidates.map((candidate) => candidate.categoryKind));
   const suggestions: Suggestion[] = [];
   const usedKinds = new Set<string>();
   for (const candidate of candidates) {
-    if (usedKinds.has(candidate.categoryKind) && candidates.some((item) => !usedKinds.has(item.categoryKind))) continue;
+    if (usedKinds.has(candidate.categoryKind) && usedKinds.size < allKinds.size) continue;
     suggestions.push({ product: candidate.product, variant: candidate.variant, reason: candidate.reason });
     usedKinds.add(candidate.categoryKind);
     if (suggestions.length === 2) break;

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import Icon from "@/components/Icon";
+import { canOptimizeImage } from "@/lib/imageHosts";
 
 interface Showtime {
   id: number;
@@ -31,7 +32,6 @@ function to12h(time: string) {
 }
 
 const AUTOPLAY_DURATION_MS = 7000;
-const TICK_INTERVAL_MS = 50;
 
 let cachedMovies: Movie[] | null = null;
 
@@ -39,10 +39,8 @@ export default function NowShowing() {
   const [movies, setMovies] = useState<Movie[]>(() => cachedMovies || []);
   const [loading, setLoading] = useState(() => !cachedMovies || cachedMovies.length === 0);
   const [current, setCurrent] = useState(0);
-  const [selectedTimes, setSelectedTimes] = useState<Record<number, string | null>>({});
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const [isPaused, setIsPaused] = useState(false);
-  const [progress, setProgress] = useState(0); // 0 to 100
 
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -59,39 +57,20 @@ export default function NowShowing() {
       .finally(() => setLoading(false));
   }, []);
 
-  // Smooth progress bar and auto-advance
-  useEffect(() => {
-    if (movies.length <= 1 || isPaused) return;
-
-    const timer = setInterval(() => {
-      setProgress((prev) => {
-        const next = prev + (TICK_INTERVAL_MS / AUTOPLAY_DURATION_MS) * 100;
-        if (next >= 100) {
-          setCurrent((idx) => (idx + 1) % movies.length);
-          return 0;
-        }
-        return next;
-      });
-    }, TICK_INTERVAL_MS);
-
-    return () => clearInterval(timer);
-  }, [movies.length, isPaused]);
-
+  // Auto-advance is driven by the active thumbnail's CSS progress animation (see the poster
+  // rail): when it ends, the next film is shown. No timer re-renders the section while it runs.
   function switchMovie(index: number) {
     setCurrent(index);
-    setProgress(0);
   }
 
   function nextMovie() {
     if (movies.length <= 1) return;
     setCurrent((index) => (index + 1) % movies.length);
-    setProgress(0);
   }
 
   function prevMovie() {
     if (movies.length <= 1) return;
     setCurrent((index) => (index - 1 + movies.length) % movies.length);
-    setProgress(0);
   }
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -116,15 +95,6 @@ export default function NowShowing() {
 
   const movie = movies[current];
   const poster = movie?.posterUrl || movie?.desktopBgUrl || movie?.mobileBgUrl;
-  const activeTime = movie && selectedTimes[movie.id];
-
-  const toggleTime = (time: string) => {
-    if (!movie) return;
-    setSelectedTimes((previous) => ({
-      ...previous,
-      [movie.id]: previous[movie.id] === time ? null : time,
-    }));
-  };
 
   return (
     <section
@@ -140,6 +110,7 @@ export default function NowShowing() {
           <Image
             key={`bg-${movie.id}-${poster}`}
             src={poster}
+            unoptimized={!canOptimizeImage(poster)}
             alt=""
             fill
             sizes="100vw"
@@ -198,6 +169,7 @@ export default function NowShowing() {
                       <Image
                         key={`poster-${movie.id}-${poster}`}
                         src={poster}
+                        unoptimized={!canOptimizeImage(poster)}
                         alt={`${movie.title} poster`}
                         fill
                         priority
@@ -255,29 +227,23 @@ export default function NowShowing() {
 
                   {movie.showtimes.length > 0 ? (
                     <div>
-                      <p className="text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-muted">
-                        Showtimes Today
+                      <p id={`showtimes-${movie.id}`} className="text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-muted">
+                        Show times
                       </p>
-                      <div className="mt-3 flex flex-wrap justify-center gap-2.5 md:justify-start">
-                        {movie.showtimes.map((showtime) => {
-                          const active = activeTime === showtime.time;
-                          return (
-                            <button
-                              key={showtime.id}
-                              type="button"
-                              onClick={() => toggleTime(showtime.time)}
-                              aria-pressed={active}
-                              className={`min-h-11 rounded-lg border px-4 text-sm font-semibold tabular-nums transition ${
-                                active
-                                  ? "border-gold bg-gold text-foreground shadow-lg shadow-gold/30"
-                                  : "border-surface-border bg-white text-foreground hover:border-gold hover:text-gold"
-                              }`}
-                            >
-                              {to12h(showtime.time)}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      {/* Times only: seats are chosen and booked on BookMyShow (Book Tickets). */}
+                      <ul aria-labelledby={`showtimes-${movie.id}`} className="mt-3 flex flex-wrap justify-center gap-2.5 md:justify-start">
+                        {movie.showtimes.map((showtime) => (
+                          <li
+                            key={showtime.id}
+                            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-surface-border bg-white px-4 text-sm font-semibold tabular-nums text-foreground"
+                          >
+                            {to12h(showtime.time)}
+                            {showtime.format && showtime.format !== "4K DOLBY ATMOS" && (
+                              <span className="text-[0.65rem] font-bold uppercase tracking-wider text-gold">{showtime.format}</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
                     </div>
                   ) : (
                     <p className="text-sm text-muted">Showtimes will be announced soon.</p>
@@ -349,13 +315,22 @@ export default function NowShowing() {
                           }`}
                         >
                           {thumb ? (
-                            <Image src={thumb} alt="" fill sizes="160px" className="object-cover" />
+                            <Image src={thumb} unoptimized={!canOptimizeImage(thumb)} alt="" fill sizes="160px" className="object-cover" />
                           ) : (
                             <div className="flex h-full w-full items-center justify-center p-2 text-center text-xs font-bold text-gold">{m.title}</div>
                           )}
                           {isActive && (
                             <div className="absolute inset-x-0 bottom-0 h-1 bg-black/30">
-                              <div className="h-full bg-gold transition-[width] duration-75" style={{ width: `${progress}%` }} />
+                              {/* Keyed by film so it restarts on every change; pauses with the slideshow. */}
+                              <div
+                                key={`progress-${m.id}`}
+                                className="h-full origin-left bg-gold"
+                                style={{
+                                  animation: `now-showing-progress ${AUTOPLAY_DURATION_MS}ms linear forwards`,
+                                  animationPlayState: isPaused ? "paused" : "running",
+                                }}
+                                onAnimationEnd={nextMovie}
+                              />
                             </div>
                           )}
                         </div>

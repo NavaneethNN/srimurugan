@@ -1,9 +1,11 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import { useSectionNav } from "@/lib/sectionNav";
+import { siteContact, type SocialNetwork } from "@/lib/siteContact";
 
 const quickLinks = [
   { label: "Home",        href: "/home" },
@@ -15,40 +17,29 @@ const quickLinks = [
   { label: "Gallery",     href: "/gallery" },
 ];
 
-const socialLinks = [
-  {
-    label: "Facebook",
-    href: "#",
-    icon: (
-      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-      </svg>
-    ),
-  },
-  {
-    label: "Instagram",
-    href: "#",
-    icon: (
-      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="2" y="2" width="20" height="20" rx="5" />
-        <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-        <path d="M17.5 6.5h.01" />
-      </svg>
-    ),
-  },
-  {
-    label: "YouTube",
-    href: "#",
-    icon: (
-      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-      </svg>
-    ),
-  },
-];
+const socialIcons: Record<SocialNetwork, ReactNode> = {
+  facebook: (
+    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+    </svg>
+  ),
+  instagram: (
+    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="2" width="20" height="20" rx="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <path d="M17.5 6.5h.01" />
+    </svg>
+  ),
+  youtube: (
+    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+    </svg>
+  ),
+};
 
 export default function Footer() {
   const { handleNav } = useSectionNav();
+  const { phone, email, social } = siteContact;
 
   return (
     <footer id="contact" className="border-t border-card-border bg-card">
@@ -84,7 +75,7 @@ export default function Footer() {
         </div>
 
         {/* ── Column grid ── */}
-        <div className="grid grid-cols-1 gap-10 py-12 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={`grid grid-cols-1 gap-10 py-12 sm:grid-cols-2 ${social.length ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
 
           {/* Location */}
           <div>
@@ -100,6 +91,16 @@ export default function Footer() {
                 <p className="text-sm text-muted">641 043</p>
               </div>
             </div>
+            {(phone || email) && (
+              <div className="mt-4 space-y-1.5 pl-7 text-sm">
+                {phone && (
+                  <a href={phone.href} className="block font-medium text-foreground transition-colors hover:text-gold">{phone.display}</a>
+                )}
+                {email && (
+                  <a href={`mailto:${email}`} className="block break-all text-muted transition-colors hover:text-gold">{email}</a>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Show Timings */}
@@ -136,26 +137,29 @@ export default function Footer() {
             </ul>
           </div>
 
-          {/* Follow Us */}
-          <div>
-            <p className="mb-4 text-[0.65rem] font-bold uppercase tracking-[0.2em] text-gold">Follow Us</p>
-            <div className="flex items-center gap-3">
-              {socialLinks.map((s) => (
-                <a
-                  key={s.label}
-                  href={s.href}
-                  aria-label={s.label}
-                  onClick={s.href === "#" ? (e) => e.preventDefault() : undefined}
-                  className="flex h-9 w-9 items-center justify-center rounded-full border border-card-border bg-background text-muted transition-all duration-200 hover:border-gold/40 hover:text-gold"
-                >
-                  {s.icon}
-                </a>
-              ))}
+          {/* Follow Us: only the networks the cinema has set up */}
+          {social.length > 0 && (
+            <div>
+              <p className="mb-4 text-[0.65rem] font-bold uppercase tracking-[0.2em] text-gold">Follow Us</p>
+              <div className="flex items-center gap-3">
+                {social.map((link) => (
+                  <a
+                    key={link.network}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Sri Murugan Cinema on ${link.label}`}
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-card-border bg-background text-muted transition-all duration-200 hover:border-gold/40 hover:text-gold"
+                  >
+                    {socialIcons[link.network]}
+                  </a>
+                ))}
+              </div>
+              <p className="mt-6 text-[0.7rem] leading-relaxed text-muted">
+                Stay up to date with the latest releases and offers.
+              </p>
             </div>
-            <p className="mt-6 text-[0.7rem] leading-relaxed text-muted">
-              Stay up to date with the latest releases and offers.
-            </p>
-          </div>
+          )}
         </div>
 
         {/* ── Bottom bar ── */}

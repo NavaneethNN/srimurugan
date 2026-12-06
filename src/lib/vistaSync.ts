@@ -1,7 +1,9 @@
 import { after } from "next/server";
-import { and, eq, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { foodOrders } from "@/lib/schema";
+import { foodOrders, type OrderStatusLog } from "@/lib/schema";
+import { staffOrderColumns } from "@/lib/foodOrderQueue";
+import { appendStatusLog, statusLogEntry } from "@/lib/orderStatusUpdate";
 import type { FoodOrderItem } from "@/lib/foodMenu";
 import { createVistaConcessionBooking, VistaError } from "@/lib/vista";
 import { decryptSecret, getVistaSettings, isVistaReady, vistaItemKey } from "@/lib/vistaSettings";
@@ -10,15 +12,20 @@ import { decryptSecret, getVistaSettings, isVistaReady, vistaItemKey } from "@/l
 //
 // vista_status:
 //   null     – not sent (integration was off when the order was paid)
-//   sending  – a send is in progress (claimed by one worker)
+//   sending  – a send is in progress (claimed by one worker). If the server dies mid-send it is
+//              moved to "check" by markInterruptedVistaSends, never retried blindly.
 //   sent     – booking created; vista_booking_id is set
-//   failed   – Vista refused / unreachable before anything was created. Safe to retry.
+//   failed   – Vista refused / unreachable before anything was created. Safe to retry, and
+//              retried automatically a few times (retryFailedVistaSends).
 //   check    – Vista may or may not have created the booking (timeout). A person must check
 //              Vista before retrying, otherwise the order could be booked twice.
 
 export type VistaSyncStatus = "sending" | "sent" | "failed" | "check";
 
-const STALE_SENDING_MS = 2 * 60_000;
+/** A send takes seconds; one still "sending" after this was interrupted. */
+const INTERRUPTED_AFTER_MINUTES = 2;
+/** Automatic retries of a failed send, spaced 2, 4, 8 and 16 minutes apart. */
+const MAX_AUTOMATIC_ATTEMPTS = 5;
 
 export type SyncOptions = {
   /** Admin/staff pressed "Retry" / "Send to Vista": works even for orders paid while disabled. */
@@ -40,11 +47,7 @@ export async function syncOrderToVista(orderId: number, options: SyncOptions = {
 
   const db = getDb();
   const now = new Date();
-  const claimable: SQL[] = [
-    isNull(foodOrders.vistaStatus),
-    eq(foodOrders.vistaStatus, "failed"),
-    and(eq(foodOrders.vistaStatus, "sending"), lt(foodOrders.vistaLastAttemptAt, new Date(now.getTime() - STALE_SENDING_MS)))!,
-  ];
+  const claimable: SQL[] = [isNull(foodOrders.vistaStatus), eq(foodOrders.vistaStatus, "failed")];
   if (options.confirmNotInVista) claimable.push(eq(foodOrders.vistaStatus, "check"));
 
   // Claim the order atomically so two triggers can never both create a Vista booking.
@@ -140,4 +143,67 @@ export function scheduleVistaSync(orderId: number) {
     // Outside a request scope (scripts/tests): run it directly.
     void run();
   }
+}
+
+/**
+ * Sends that never finished (the server stopped mid-send) become "check": Vista may have created
+ * the booking, so a person must look before it is sent again.
+ */
+export async function markInterruptedVistaSends() {
+  const rows = await getDb().update(foodOrders)
+    .set({
+      vistaStatus: "check",
+      vistaError: sql`'The send was interrupted. Check Vista for "Web #' || ${foodOrders.id} || '" before sending again.'`,
+    })
+    .where(and(
+      eq(foodOrders.vistaStatus, "sending"),
+      lt(foodOrders.vistaLastAttemptAt, sql`now() - make_interval(mins => ${INTERRUPTED_AFTER_MINUTES})`),
+    ))
+    .returning({ id: foodOrders.id });
+  if (rows.length) console.warn(`Vista: ${rows.length} interrupted send(s) need checking: ${rows.map((row) => row.id).join(", ")}`);
+  return rows.length;
+}
+
+/**
+ * Retries sends that failed before reaching Vista (network down, Vista busy), with growing gaps,
+ * for orders paid in the last 12 hours that are still open. Gives up after a few attempts; staff
+ * can still press "Send to Vista again".
+ */
+export async function retryFailedVistaSends() {
+  const settings = await getVistaSettings();
+  if (!settings.enabled || !isVistaReady(settings)) return 0;
+  const due = await getDb().select({ id: foodOrders.id }).from(foodOrders)
+    .where(and(
+      eq(foodOrders.vistaStatus, "failed"),
+      eq(foodOrders.paymentStatus, "paid"),
+      inArray(foodOrders.status, ["pending", "preparing"]),
+      isNull(foodOrders.vistaBookingId),
+      lt(foodOrders.vistaAttempts, MAX_AUTOMATIC_ATTEMPTS),
+      gt(foodOrders.paidAt, sql`now() - interval '12 hours'`),
+      lt(foodOrders.vistaLastAttemptAt, sql`now() - make_interval(mins => power(2, ${foodOrders.vistaAttempts})::int)`),
+    ))
+    .orderBy(foodOrders.id)
+    .limit(3);
+  for (const { id } of due) await syncOrderToVista(id);
+  return due.length;
+}
+
+/** Logs on a cancelled order that its Vista booking is still open and must be cancelled in Vista. */
+export async function noteOpenVistaBooking(orderId: number) {
+  const entry: OrderStatusLog = {
+    action: "note",
+    status: "cancelled",
+    actorType: "system",
+    actorName: "Vista POS",
+    timestamp: new Date().toISOString(),
+    note: "",
+  };
+  const [order] = await getDb().update(foodOrders)
+    .set({
+      statusLogs: appendStatusLog(sql`jsonb_set(${statusLogEntry(entry)}, '{note}', to_jsonb(
+        'This order is still booked in Vista as ' || ${foodOrders.vistaBookingId} || '. Cancel that booking in Vista POS.'))`),
+    })
+    .where(and(eq(foodOrders.id, orderId), sql`${foodOrders.vistaBookingId} is not null`))
+    .returning(staffOrderColumns);
+  return order ?? null;
 }

@@ -1,69 +1,48 @@
 import { NextRequest, NextResponse } from "next/server";
+import { refreshPublicPages } from "@/lib/refreshPages";
+import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { upcomingMovies } from "@/lib/schema";
-import { eq } from "drizzle-orm";
+import { parseRecordId, parseUpcomingInput } from "@/lib/movieInput";
+import { readJsonBody, RequestTooLargeError } from "@/lib/requestBody";
 
-interface Params {
-  params: Promise<{ id: string }>;
-}
+// One Coming Soon movie. Admin auth is enforced by the proxy for every /api/admin route.
 
-export async function PUT(request: NextRequest, { params }: Params) {
+type Context = { params: Promise<{ id: string }> };
+
+export async function PUT(request: NextRequest, { params }: Context) {
+  const movieId = parseRecordId((await params).id);
+  if (!movieId) return NextResponse.json({ error: "Invalid movie ID." }, { status: 400 });
+  let body: unknown;
   try {
-    const db = getDb();
-    const { id } = await params;
-    const movieId = Number(id);
-
-    if (!Number.isSafeInteger(movieId) || movieId < 1) {
-      return NextResponse.json({ error: "Invalid movie ID" }, { status: 400 });
-    }
-
-    const body = await request.json();
-    const { title, language, releaseDate, posterUrl } = body;
-
-    if (!title || typeof title !== "string" || !title.trim()) {
-      return NextResponse.json({ error: "Title is required" }, { status: 400 });
-    }
-
-    const [updated] = await db
-      .update(upcomingMovies)
-      .set({
-        title: title.trim(),
-        language,
-        releaseDate: releaseDate ? new Date(releaseDate) : null,
-        posterUrl,
-      })
-      .where(eq(upcomingMovies.id, movieId))
-      .returning();
-
-    if (!updated) {
-      return NextResponse.json({ error: "Movie not found" }, { status: 404 });
-    }
-
+    body = await readJsonBody(request, 16_384);
+  } catch (error) {
+    if (error instanceof RequestTooLargeError) return NextResponse.json({ error: "Request is too large." }, { status: 413 });
+    throw error;
+  }
+  const input = parseUpcomingInput(body);
+  if (typeof input === "string") return NextResponse.json({ error: input }, { status: 400 });
+  try {
+    const [updated] = await getDb().update(upcomingMovies).set(input).where(eq(upcomingMovies.id, movieId)).returning();
+    if (!updated) return NextResponse.json({ error: "Movie not found." }, { status: 404 });
+    refreshPublicPages();
     return NextResponse.json({ movie: updated });
   } catch (error) {
-    console.error("Admin upcoming update failed:", error);
-    return NextResponse.json({ error: "Failed to update upcoming movie" }, { status: 500 });
+    console.error("Admin upcoming update failed", error instanceof Error ? error.name : "UnknownError");
+    return NextResponse.json({ error: "Could not save the movie. Please try again." }, { status: 500 });
   }
 }
 
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export async function DELETE(_request: NextRequest, { params }: Context) {
+  const movieId = parseRecordId((await params).id);
+  if (!movieId) return NextResponse.json({ error: "Invalid movie ID." }, { status: 400 });
   try {
-    const db = getDb();
-    const { id } = await params;
-    const movieId = Number(id);
-
-    if (!Number.isSafeInteger(movieId) || movieId < 1) {
-      return NextResponse.json({ error: "Invalid movie ID" }, { status: 400 });
-    }
-
-    const [deleted] = await db.delete(upcomingMovies).where(eq(upcomingMovies.id, movieId)).returning({ id: upcomingMovies.id });
-    if (!deleted) {
-      return NextResponse.json({ error: "Movie not found" }, { status: 404 });
-    }
-
+    const [deleted] = await getDb().delete(upcomingMovies).where(eq(upcomingMovies.id, movieId)).returning({ id: upcomingMovies.id });
+    if (!deleted) return NextResponse.json({ error: "Movie not found." }, { status: 404 });
+    refreshPublicPages();
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Admin upcoming delete failed:", error);
-    return NextResponse.json({ error: "Failed to delete upcoming movie" }, { status: 500 });
+    console.error("Admin upcoming delete failed", error instanceof Error ? error.name : "UnknownError");
+    return NextResponse.json({ error: "Could not delete the movie. Please try again." }, { status: 500 });
   }
 }

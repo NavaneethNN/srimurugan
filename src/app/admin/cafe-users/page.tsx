@@ -1,12 +1,17 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import AdminNav from "@/components/AdminNav";
+
+type Role = "staff" | "admin";
 
 type CafeUser = {
   id: number;
   name: string;
-  pin?: string;
+  role: Role;
+  username: string | null;
+  hasPin: boolean;
   isActive: boolean;
   lastLoginAt: string | null;
   createdAt: string;
@@ -14,6 +19,12 @@ type CafeUser = {
 };
 
 export default function CafeUsersPage() {
+  const router = useRouter();
+  // Session expired mid-action: leave the message on screen briefly, then go to the login page,
+  // which brings the admin back here afterwards.
+  const sendToLogin = () => {
+    setTimeout(() => router.replace("/admin/login?redirect=/admin/cafe-users"), 1500);
+  };
   const [users, setUsers] = useState<CafeUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -21,22 +32,22 @@ export default function CafeUsersPage() {
 
   // Form states
   const [formName, setFormName] = useState("");
-  const [formPin, setFormPin] = useState("");
-  const [showFormPin, setShowFormPin] = useState(false);
+  const [formRole, setFormRole] = useState<Role>("staff");
+  const [formUsername, setFormUsername] = useState("");
+  const [formPassword, setFormPassword] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
-
-  // Dedicated "Change PIN" Modal states
-  const [pinModalUser, setPinModalUser] = useState<CafeUser | null>(null);
-  const [modalNewPin, setModalNewPin] = useState("");
-  const [modalConfirmPin, setModalConfirmPin] = useState("");
-  const [modalShowPin, setModalShowPin] = useState(false);
-  const [modalSaving, setModalSaving] = useState(false);
-  const [modalError, setModalError] = useState<string | null>(null);
+  // The signed-in admin: they cannot remove their own admin access.
+  const [meId, setMeId] = useState<number | null>(null);
+  const editingUser = users.find((user) => user.id === editingId) ?? null;
 
   const loadUsers = useCallback(async () => {
     try {
-      const response = await fetch("/api/admin/cafe-users", { cache: "no-store" });
+      const [response, meResponse] = await Promise.all([
+        fetch("/api/admin/cafe-users", { cache: "no-store" }),
+        fetch("/api/admin/login", { cache: "no-store" }),
+      ]);
       const data = await response.json();
+      if (meResponse.ok) setMeId((await meResponse.json()).user?.id ?? null);
       if (response.status === 401) {
         setMessage({
           type: "error",
@@ -70,26 +81,35 @@ export default function CafeUsersPage() {
       return;
     }
 
-    const cleanPin = formPin.trim();
-    if (!editingId && !cleanPin) {
-      setMessage({ type: "error", text: "A 4 or 6-digit numeric PIN is required for new staff." });
+    const isAdmin = formRole === "admin";
+    // Staff sign in to the POS with a PIN; admins sign in to the back office with a user name and
+    // password (and may have a PIN too, to use the POS).
+    if (!isAdmin && !/^\d{4}$/.test(formUsername.trim())) {
+      setMessage({ type: "error", text: "Staff need a 4-digit user name to sign in to the POS." });
+      return;
+    }
+    if (isAdmin && !/^[a-z0-9][a-z0-9._-]{2,39}$/.test(formUsername.trim().toLowerCase())) {
+      setMessage({ type: "error", text: "An admin needs a user name of 3–40 letters, numbers, dots, dashes or underscores." });
+      return;
+    }
+    const hadPassword = editingUser?.role === "admin";
+    if (isAdmin && (formPassword || !hadPassword) && (formPassword.length < 8 || formPassword.length > 128)) {
+      setMessage({ type: "error", text: hadPassword ? "A new password must be 8–128 characters." : "An admin needs a password of 8–128 characters." });
       return;
     }
 
-    if (cleanPin && !/^(\d{4}|\d{6})$/.test(cleanPin)) {
-      setMessage({ type: "error", text: "PIN must be either 4 or 6 numeric digits." });
-      return;
-    }
 
     setSaving(true);
     setMessage(null);
 
     try {
       const url = editingId ? `/api/admin/cafe-users/${editingId}` : "/api/admin/cafe-users";
-      const payload: { name: string; pin?: string } = { name: formName.trim() };
-      if (cleanPin) {
-        payload.pin = cleanPin;
-      }
+      const payload: { name: string; role: Role; username?: string; password?: string } = {
+        name: formName.trim(),
+        role: formRole,
+      };
+      payload.username = formUsername.trim().toLowerCase();
+      if (isAdmin && formPassword) payload.password = formPassword;
 
       const response = await fetch(url, {
         method: editingId ? "PATCH" : "POST",
@@ -104,9 +124,7 @@ export default function CafeUsersPage() {
           type: "error",
           text: "Admin session expired. Redirecting to login...",
         });
-        setTimeout(() => {
-          window.location.href = "/admin/login?redirect=/admin/cafe-users";
-        }, 1500);
+        sendToLogin();
         return;
       }
 
@@ -115,16 +133,13 @@ export default function CafeUsersPage() {
       setMessage({
         type: "success",
         text: editingId
-          ? cleanPin
-            ? `Staff member "${formName.trim()}" name and PIN updated successfully!`
-            : `Staff member "${formName.trim()}" profile updated successfully.`
-          : `New staff member "${formName.trim()}" enrolled successfully.`,
+          ? `"${formName.trim()}" updated${isAdmin ? " (admin)" : ""}.`
+          : isAdmin
+            ? `Admin "${formName.trim()}" added. They sign in to the back office as "${payload.username}".`
+            : `Staff member "${formName.trim()}" added with user name ${payload.username}. They create their own PIN the first time they sign in.`,
       });
 
-      setEditingId(null);
-      setFormName("");
-      setFormPin("");
-      setShowFormPin(false);
+      resetForm();
       await loadUsers();
     } catch (err) {
       setMessage({
@@ -139,89 +154,41 @@ export default function CafeUsersPage() {
   const handleEdit = (user: CafeUser) => {
     setEditingId(user.id);
     setFormName(user.name);
-    setFormPin("");
-    setShowFormPin(false);
+    setFormRole(user.role);
+    setFormUsername(user.username ?? "");
+    setFormPassword("");
     setMessage(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleCancelEdit = () => {
+  function resetForm() {
     setEditingId(null);
     setFormName("");
-    setFormPin("");
-    setShowFormPin(false);
-  };
+    setFormRole("staff");
+    setFormUsername("");
+    setFormPassword("");
+  }
+  const handleCancelEdit = resetForm;
 
-  const handleOpenPinModal = (user: CafeUser) => {
-    setPinModalUser(user);
-    setModalNewPin("");
-    setModalConfirmPin("");
-    setModalShowPin(false);
-    setModalError(null);
-  };
-
-  const handleClosePinModal = () => {
-    if (modalSaving) return;
-    setPinModalUser(null);
-    setModalNewPin("");
-    setModalConfirmPin("");
-    setModalShowPin(false);
-    setModalError(null);
-  };
-
-  const handleSavePinModal = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!pinModalUser) return;
-
-    const cleanPin = modalNewPin.trim();
-    if (!/^(\d{4}|\d{6})$/.test(cleanPin)) {
-      setModalError("PIN must be either 4 or 6 numeric digits.");
-      return;
-    }
-
-    if (!modalConfirmPin.trim()) {
-      setModalError("Please re-enter the new PIN to confirm.");
-      return;
-    }
-
-    if (cleanPin !== modalConfirmPin.trim()) {
-      setModalError("Confirmation PIN does not match. Please re-enter.");
-      return;
-    }
-
-    setModalSaving(true);
-    setModalError(null);
-
+  const handleResetPin = async (user: CafeUser) => {
+    if (!confirm(`Reset the PIN of "${user.name}"? Their PIN is deleted, and they create a new one the next time they sign in with user name ${user.username ?? ""}.`)) return;
     try {
-      const response = await fetch(`/api/admin/cafe-users/${pinModalUser.id}`, {
+      const response = await fetch(`/api/admin/cafe-users/${user.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: cleanPin }),
+        body: JSON.stringify({ resetPin: true }),
       });
-
       const data = await response.json();
-
       if (response.status === 401) {
-        setModalError("Admin session expired. Redirecting to login...");
-        setTimeout(() => {
-          window.location.href = "/admin/login?redirect=/admin/cafe-users";
-        }, 1500);
+        setMessage({ type: "error", text: "Admin session expired. Redirecting to login..." });
+        sendToLogin();
         return;
       }
-
-      if (!response.ok) throw new Error(data.error || "Failed to update staff PIN");
-
-      const staffName = pinModalUser.name;
-      handleClosePinModal();
-      setMessage({
-        type: "success",
-        text: `PIN for "${staffName}" changed successfully. The new PIN is active immediately for POS login.`,
-      });
+      if (!response.ok) throw new Error(data.error || "Failed to reset the PIN");
+      setMessage({ type: "success", text: `PIN of "${user.name}" reset. They create a new one at their next sign-in.` });
       await loadUsers();
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : "Failed to update staff PIN");
-    } finally {
-      setModalSaving(false);
+      setMessage({ type: "error", text: err instanceof Error ? err.message : "Failed to reset the PIN" });
     }
   };
 
@@ -239,9 +206,7 @@ export default function CafeUsersPage() {
           type: "error",
           text: "Admin session expired. Redirecting to login...",
         });
-        setTimeout(() => {
-          window.location.href = "/admin/login?redirect=/admin/cafe-users";
-        }, 1500);
+        sendToLogin();
         return;
       }
       if (!response.ok) throw new Error(data.error || "Failed to update staff status");
@@ -273,9 +238,7 @@ export default function CafeUsersPage() {
           type: "error",
           text: "Admin session expired. Redirecting to login...",
         });
-        setTimeout(() => {
-          window.location.href = "/admin/login?redirect=/admin/cafe-users";
-        }, 1500);
+        sendToLogin();
         return;
       }
       if (!response.ok) throw new Error(data.error || "Failed to delete staff member");
@@ -291,10 +254,11 @@ export default function CafeUsersPage() {
   };
 
   const activeCount = users.filter((u) => u.isActive).length;
+  const adminCount = users.filter((u) => u.isActive && u.role === "admin").length;
 
   return (
     <main className="min-h-screen bg-[#eef1f5] text-[#1a2433] lg:pl-60">
-      <AdminNav title="Staff & POS Users" />
+      <AdminNav title="Users & Roles" />
 
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         {/* Top Header */}
@@ -302,15 +266,15 @@ export default function CafeUsersPage() {
           <div>
             <div className="flex items-center gap-3">
               <h1 className="text-xl font-semibold text-[#1a2433] sm:text-2xl">
-                Staff &amp; POS Access
+                Users &amp; Roles
               </h1>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1f5fbf]/40 bg-[#1f5fbf]/10 px-3 py-1 text-xs font-semibold text-[#1f5fbf]">
                 <span className="h-2 w-2 rounded-full bg-emerald-600" />
-                {activeCount} Active POS Staff
+                {activeCount} active · {adminCount} admin{adminCount === 1 ? "" : "s"}
               </span>
             </div>
             <p className="mt-0.5 text-sm text-[#64748b]">
-              Counter staff credentials and POS register authorizations
+              Staff sign in to the POS with a PIN. Admins also sign in to this back office with a user name and password.
             </p>
           </div>
         </div>
@@ -375,7 +339,7 @@ export default function CafeUsersPage() {
               <div className="mb-5">
                 <div className="flex items-center justify-between">
                   <h2 className="text-lg font-bold text-[#1a2433]">
-                    {editingId ? "Edit Staff Account" : "Add New Staff Member"}
+                    {editingId ? "Edit User" : "Add a User"}
                   </h2>
                   {editingId && (
                     <span className="rounded-full bg-[#1f5fbf]/15 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-[#1f5fbf] border border-[#1f5fbf]/30">
@@ -385,8 +349,8 @@ export default function CafeUsersPage() {
                 </div>
                 <p className="text-xs text-[#4a5568] mt-0.5">
                   {editingId
-                    ? "Update staff name or enter a new PIN below"
-                    : "Create a counter POS login with name and secure numeric PIN"}
+                    ? "Change the name, user name or role"
+                    : "Staff get a 4-digit user name; admins also get a back-office sign-in"}
                 </p>
               </div>
 
@@ -406,54 +370,115 @@ export default function CafeUsersPage() {
                   />
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label className="block text-sm font-medium text-[#1a2433]">
-                      {editingId ? "New POS PIN" : "POS Login PIN"} {!editingId && <span className="text-[#1f5fbf]">*</span>}
+                <fieldset>
+                  <legend className="block text-sm font-medium text-[#1a2433]">Role</legend>
+                  <div className="mt-1.5 grid grid-cols-2 gap-2">
+                    {(["staff", "admin"] as const).map((role) => {
+                      const ownAccount = editingId !== null && editingId === meId && role === "staff";
+                      return (
+                        <label
+                          key={role}
+                          className={`flex cursor-pointer flex-col rounded-md border px-3 py-2 text-xs transition ${
+                            formRole === role ? "border-[#1f5fbf] bg-[#1f5fbf]/10" : "border-[#c9d2de] bg-[#f7f9fc]"
+                          } ${ownAccount ? "cursor-not-allowed opacity-50" : ""}`}
+                        >
+                          <span className="flex items-center gap-2 font-semibold text-[#1a2433]">
+                            <input
+                              type="radio"
+                              name="role"
+                              value={role}
+                              checked={formRole === role}
+                              disabled={ownAccount}
+                              onChange={() => {
+                                setFormRole(role);
+                                // Staff user names are 4 digits; an admin's is a name.
+                                if (role === "staff" && !/^\d{4}$/.test(formUsername)) setFormUsername("");
+                              }}
+                              className="accent-[#1f5fbf]"
+                            />
+                            {role === "admin" ? "Admin" : "Staff"}
+                          </span>
+                          <span className="mt-0.5 text-[#4a5568]">{role === "admin" ? "POS and back office" : "POS only"}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {editingId !== null && editingId === meId && (
+                    <p className="mt-1 text-xs text-[#4a5568]">This is you. Another admin must remove your admin role.</p>
+                  )}
+                </fieldset>
+
+                {formRole === "staff" && (
+                  <div>
+                    <label htmlFor="staff-code" className="block text-sm font-medium text-[#1a2433]">
+                      POS user name <span className="text-[#1f5fbf]">*</span>
                     </label>
-                    {formPin.length > 0 && (
-                      <span className="text-xs font-mono text-[#1f5fbf]">
-                        {formPin.length}/6 digits
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="relative mt-1.5">
                     <input
-                      type={showFormPin ? "text" : "password"}
+                      id="staff-code"
+                      type="text"
                       inputMode="numeric"
-                      value={formPin}
-                      onChange={(e) => setFormPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                      placeholder={editingId ? "Leave blank to keep existing PIN" : "4 or 6-digit numeric PIN"}
-                      required={!editingId}
-                      className="w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] pl-3.5 pr-10 py-2.5 font-mono text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
+                      value={formUsername}
+                      onChange={(e) => setFormUsername(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                      placeholder="4 digits, e.g. 1042"
+                      autoComplete="off"
+                      required
+                      className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 font-mono text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowFormPin((prev) => !prev)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#4a5568] hover:text-[#1a2433] transition"
-                      aria-label={showFormPin ? "Hide PIN" : "Show PIN"}
-                    >
-                      {showFormPin ? (
-                        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                          <line x1="1" y1="1" x2="23" y2="23" />
-                        </svg>
-                      ) : (
-                        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                      )}
-                    </button>
+                    <p className="mt-1 text-xs text-[#4a5568]">The 4-digit number staff type, with their PIN, to sign in to the POS.</p>
                   </div>
+                )}
 
-                  <p className="mt-1 text-xs text-[#4a5568]">
-                    {editingId
-                      ? "Only fill this if you want to replace the current PIN with a new 4 to 6-digit PIN."
-                      : "4 to 6 numeric digits used by staff to sign into the POS register."}
+                {formRole === "admin" && (
+                  <>
+                    <div>
+                      <label htmlFor="user-username" className="block text-sm font-medium text-[#1a2433]">
+                        Back-office user name <span className="text-[#1f5fbf]">*</span>
+                      </label>
+                      <input
+                        id="user-username"
+                        type="text"
+                        value={formUsername}
+                        onChange={(e) => setFormUsername(e.target.value.toLowerCase().replace(/\s/g, ""))}
+                        placeholder="e.g. ramesh"
+                        maxLength={40}
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        required
+                        className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 font-mono text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="user-password" className="block text-sm font-medium text-[#1a2433]">
+                        {editingUser?.role === "admin" ? "New password" : "Password"}{" "}
+                        {editingUser?.role !== "admin" && <span className="text-[#1f5fbf]">*</span>}
+                      </label>
+                      <input
+                        id="user-password"
+                        type="password"
+                        value={formPassword}
+                        onChange={(e) => setFormPassword(e.target.value)}
+                        placeholder={editingUser?.role === "admin" ? "Leave blank to keep the current password" : "At least 8 characters"}
+                        maxLength={128}
+                        autoComplete="new-password"
+                        required={editingUser?.role !== "admin"}
+                        className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
+                      />
+                      <p className="mt-1 text-xs text-[#4a5568]">
+                        {editingUser?.role === "admin"
+                          ? "Changing it signs this admin out of the back office everywhere."
+                          : "8 to 128 characters, used with the user name to sign in to the back office."}
+                      </p>
+                    </div>
+                  </>
+                )}
+
+                {formRole === "staff" && (
+                  <p className="rounded-md bg-[#eef1f5] px-3 py-2 text-xs text-[#4a5568]">
+                    You set only the user name. The staff member creates their own PIN at their first sign-in, so nobody else
+                    ever knows it. If they forget it, use <strong>Reset PIN</strong> on their card.
                   </p>
-                </div>
+                )}
 
                 <div className="flex gap-2.5 pt-2">
                   <button
@@ -461,7 +486,7 @@ export default function CafeUsersPage() {
                     disabled={saving}
                     className="flex-1 rounded-md bg-[#1f5fbf] hover:bg-[#174a96] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
                   >
-                    {saving ? "Saving..." : editingId ? "Update Staff" : "Add Staff Member"}
+                    {saving ? "Saving..." : editingId ? "Save Changes" : formRole === "admin" ? "Add Admin" : "Add Staff Member"}
                   </button>
                   {editingId && (
                     <button
@@ -492,7 +517,7 @@ export default function CafeUsersPage() {
                   </li>
                   <li className="flex items-start gap-1.5">
                     <span className="text-[#1f5fbf]">•</span>
-                    <span>Each staff member must have a unique numeric PIN (4-6 digits)</span>
+                    <span>Each staff member has a unique 4-digit user name; they create their own 4-digit PIN at first sign-in</span>
                   </li>
                   <li className="flex items-start gap-1.5">
                     <span className="text-[#1f5fbf]">•</span>
@@ -504,7 +529,15 @@ export default function CafeUsersPage() {
                   </li>
                   <li className="flex items-start gap-1.5">
                     <span className="text-[#1f5fbf]">•</span>
-                    <span>Staff members cannot change their own PIN — only administrators can manage credentials</span>
+                    <span>Nobody, not even an admin, can see a PIN. A forgotten PIN is cleared with Reset PIN, and the staff member creates a new one</span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <span className="text-[#1f5fbf]">•</span>
+                    <span>Admins sign in at <code className="rounded bg-[#eef1f5] px-1 py-0.5 text-[#1f5fbf]">/admin/login</code> with their user name and password, and can add users and give them the admin role</span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <span className="text-[#1f5fbf]">•</span>
+                    <span>On a POS, printer settings need an admin: signed in there, or entering their user name and password</span>
                   </li>
                 </ul>
               </div>
@@ -513,7 +546,7 @@ export default function CafeUsersPage() {
             {/* Staff List Grid */}
             <div>
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-base font-bold text-[#1a2433]">Staff Roster ({users.length})</h2>
+                <h2 className="text-base font-bold text-[#1a2433]">Users ({users.length})</h2>
               </div>
 
               {users.length === 0 ? (
@@ -539,6 +572,7 @@ export default function CafeUsersPage() {
                       .slice(0, 2)
                       .toUpperCase();
 
+                    const isMe = user.id === meId;
                     return (
                       <div
                         key={user.id}
@@ -551,8 +585,21 @@ export default function CafeUsersPage() {
                                 {initials}
                               </div>
                               <div>
-                                <h3 className="text-sm font-bold text-[#1a2433]">{user.name}</h3>
-                                <p className="text-xs text-[#4a5568]">POS Staff • #{user.id}</p>
+                                <h3 className="text-sm font-bold text-[#1a2433]">
+                                  {user.name}
+                                  {isMe && <span className="ml-1.5 text-xs font-semibold text-[#4a5568]">(you)</span>}
+                                </h3>
+                                <p className="text-xs text-[#4a5568]">
+                                  {user.role === "admin" ? (
+                                    <>
+                                      <span className="rounded bg-[#1a2433] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">Admin</span>
+                                      {user.username && <span className="ml-1.5 font-mono">{user.username}</span>}
+                                    </>
+                                  ) : (
+                                    <>POS Staff{user.username && <span className="ml-1.5 font-mono">{user.username}</span>}</>
+                                  )}{" "}
+                                  • #{user.id}
+                                </p>
                               </div>
                             </div>
 
@@ -576,7 +623,13 @@ export default function CafeUsersPage() {
                                 </svg>
                                 <span>PIN Status:</span>
                               </span>
-                              <span className="font-mono text-emerald-700 font-semibold">Active (Encrypted)</span>
+                              {user.hasPin ? (
+                                <span className="font-semibold text-emerald-700">Created by staff</span>
+                              ) : user.role === "staff" ? (
+                                <span className="font-semibold text-amber-700">Not created yet</span>
+                              ) : (
+                                <span className="text-[#64748b]">None (back office only)</span>
+                              )}
                             </div>
 
                             {user.updatedAt && (
@@ -616,17 +669,15 @@ export default function CafeUsersPage() {
 
                         {/* Action Toolbar */}
                         <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#dde3ea] pt-3">
-                          {/* Change PIN Dedicated Button */}
+                          {/* Reset PIN */}
                           <button
                             type="button"
-                            onClick={() => handleOpenPinModal(user)}
-                            className="flex items-center justify-center gap-1.5 rounded-md border border-[#1f5fbf]/40 bg-[#1f5fbf]/15 px-3 py-1.5 text-xs font-bold text-[#1f5fbf] transition hover:bg-[#1f5fbf]/25 hover:border-[#1f5fbf]"
+                            onClick={() => void handleResetPin(user)}
+                            disabled={!user.hasPin}
+                            title={user.hasPin ? "Clear the PIN so the staff member creates a new one" : "No PIN to reset"}
+                            className="flex items-center justify-center gap-1.5 rounded-md border border-[#1f5fbf]/40 bg-[#1f5fbf]/15 px-3 py-1.5 text-xs font-bold text-[#1f5fbf] transition hover:bg-[#1f5fbf]/25 hover:border-[#1f5fbf] disabled:cursor-not-allowed disabled:opacity-40"
                           >
-                            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path d="M21 2l-2 2m-1.5 1.5L16 7l-1.5-1.5L13 7l-1.5-1.5L10 7 8.5 5.5 7 7l-5 5v5h5l7-7" />
-                              <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
-                            </svg>
-                            <span>Change PIN</span>
+                            <span>Reset PIN</span>
                           </button>
 
                           {/* Edit Profile Button */}
@@ -639,14 +690,16 @@ export default function CafeUsersPage() {
                               <path d="M12 20h9" />
                               <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
                             </svg>
-                            <span>Edit Name</span>
+                            <span>Edit</span>
                           </button>
 
                           {/* Toggle Active Button */}
                           <button
                             type="button"
                             onClick={() => void handleToggleActive(user)}
-                            className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${
+                            disabled={isMe}
+                            title={isMe ? "You cannot deactivate your own account" : undefined}
+                            className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
                               user.isActive
                                 ? "border-[#c9d2de] bg-[#f7f9fc] text-[#4a5568] hover:border-amber-500/40 hover:text-amber-700"
                                 : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20"
@@ -659,7 +712,9 @@ export default function CafeUsersPage() {
                           <button
                             type="button"
                             onClick={() => void handleDelete(user)}
-                            className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20"
+                            disabled={isMe}
+                            title={isMe ? "You cannot delete your own account" : undefined}
+                            className="disabled:cursor-not-allowed disabled:opacity-40 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20"
                           >
                             Delete
                           </button>
@@ -673,157 +728,6 @@ export default function CafeUsersPage() {
           </div>
         )}
       </div>
-
-      {/* Dedicated Change PIN Modal */}
-      {pinModalUser && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 "
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-md rounded-lg border border-[#c9d2de] bg-white p-6 shadow-sm">
-            <div className="flex items-start justify-between gap-3 border-b border-[#dde3ea] pb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-md border border-[#1f5fbf]/40 bg-[#1f5fbf]/15 text-[#1f5fbf]">
-                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                    </svg>
-                  </div>
-                  <h3 className="text-base font-bold text-[#1a2433]">Change Staff PIN</h3>
-                </div>
-                <p className="mt-1 text-xs text-[#4a5568]">
-                  Set a new 4 or 6-digit numeric login PIN for <strong className="text-[#1a2433]">{pinModalUser.name}</strong>
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleClosePinModal}
-                disabled={modalSaving}
-                className="rounded-lg p-1.5 text-[#4a5568] hover:bg-[#e8edf3] hover:text-[#1a2433] transition disabled:opacity-50"
-                aria-label="Close dialog"
-              >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
-            </div>
-
-            {modalError && (
-              <div
-                role="alert"
-                className="mt-4 flex items-start gap-2.5 rounded-md border border-rose-500/40 bg-rose-50 p-3 text-xs font-semibold text-rose-700"
-              >
-                <svg className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="12" y1="8" x2="12" y2="12" />
-                  <line x1="12" y1="16" x2="12.01" y2="16" />
-                </svg>
-                <span>{modalError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSavePinModal} className="mt-5 space-y-4">
-              <div>
-                <div className="flex items-center justify-between">
-                  <label className="block text-sm font-medium text-[#1a2433]">
-                    New Numeric PIN <span className="text-[#1f5fbf]">*</span>
-                  </label>
-                  {modalNewPin.length > 0 && (
-                    <span className={`text-xs font-mono ${modalNewPin.length === 4 || modalNewPin.length === 6 ? "text-emerald-700" : "text-amber-700"}`}>
-                      {modalNewPin.length} digits {modalNewPin.length === 4 || modalNewPin.length === 6 ? "(Valid)" : "(4 or 6 digits)"}
-                    </span>
-                  )}
-                </div>
-
-                <div className="relative mt-1.5">
-                  <input
-                    type={modalShowPin ? "text" : "password"}
-                    inputMode="numeric"
-                    autoFocus
-                    value={modalNewPin}
-                    onChange={(e) => setModalNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    placeholder="Enter 4 or 6 digits"
-                    required
-                    className="w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] pl-3.5 pr-10 py-2.5 font-mono text-sm text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setModalShowPin((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#4a5568] hover:text-[#1a2433] transition"
-                    aria-label={modalShowPin ? "Hide PIN" : "Show PIN"}
-                  >
-                    {modalShowPin ? (
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                        <line x1="1" y1="1" x2="23" y2="23" />
-                      </svg>
-                    ) : (
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between">
-                  <label className="block text-sm font-medium text-[#1a2433]">
-                    Confirm New PIN <span className="text-[#1f5fbf]">*</span>
-                  </label>
-                  {modalConfirmPin.length > 0 && (
-                    <span
-                      className={`text-xs font-semibold ${
-                        modalNewPin === modalConfirmPin ? "text-emerald-700" : "text-rose-700"
-                      }`}
-                    >
-                      {modalNewPin === modalConfirmPin ? "PINs match" : "Does not match"}
-                    </span>
-                  )}
-                </div>
-
-                <input
-                  type={modalShowPin ? "text" : "password"}
-                  inputMode="numeric"
-                  value={modalConfirmPin}
-                  onChange={(e) => setModalConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="Re-enter new PIN"
-                  required
-                  className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 font-mono text-sm text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
-                />
-              </div>
-
-              <div className="flex gap-2.5 pt-3">
-                <button
-                  type="submit"
-                  disabled={
-                    modalSaving ||
-                    (modalNewPin.length !== 4 && modalNewPin.length !== 6) ||
-                    (modalConfirmPin.length !== 4 && modalConfirmPin.length !== 6) ||
-                    modalNewPin !== modalConfirmPin
-                  }
-                  className="flex-1 rounded-md bg-[#1f5fbf] hover:bg-[#174a96] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {modalSaving ? "Saving PIN..." : "Update PIN Now"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClosePinModal}
-                  disabled={modalSaving}
-                  className="rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-4 py-2.5 text-xs font-semibold text-[#4a5568] transition hover:bg-[#e8edf3] hover:text-[#1a2433] disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </main>
   );
 }

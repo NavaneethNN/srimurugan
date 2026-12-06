@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { foodOrders } from "@/lib/schema";
-import { confirmFoodPayment, foodOrderConfirmation } from "@/lib/foodPayment";
-import { fetchRazorpayOrderPayments, isCapturedFoodPayment, razorpayKeyId } from "@/lib/razorpay";
+import { confirmFoodPayment, findSettlingPayment, foodOrderConfirmation } from "@/lib/foodPayment";
+import { fetchRazorpayOrderPayments, razorpayKeyId, type RazorpayPayment } from "@/lib/razorpay";
 import { readJsonBody, RequestTooLargeError } from "@/lib/requestBody";
+import { getOrderingStatus } from "@/lib/cafeOrdering";
 import { attachCustomerOrderSession, CUSTOMER_ORDER_COOKIE } from "@/lib/customerOrderSession";
 
 export async function POST(request: NextRequest) {
@@ -33,18 +34,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Checkout is being prepared. Please retry shortly." },
         { status: 202, headers: { "Retry-After": "2", "Cache-Control": "no-store" } });
     }
-    let payments = { items: [] as import("@/lib/razorpay").RazorpayPayment[] };
+    let payments: RazorpayPayment[] = [];
     try {
-      payments = await fetchRazorpayOrderPayments(order.razorpayOrderId);
+      payments = (await fetchRazorpayOrderPayments(order.razorpayOrderId)).items;
     } catch (e) {
       console.warn("Could not fetch Razorpay payments for order", order.razorpayOrderId, e instanceof Error ? e.message : e);
     }
-    // Check captured payments first; fall back to authorized (confirmFoodPayment will capture it server-side).
-    // This path is server-to-server only — no client signature is available here, so we rely on
-    // Razorpay's own payment record rather than a webhook signature.
-    const successful = payments.items.find((payment) => isCapturedFoodPayment(payment, order.razorpayOrderId!, payment.id, order.amountPaise!)) ||
-      payments.items.find((payment) => payment.status === "authorized" && payment.id &&
-        payment.order_id === order.razorpayOrderId && payment.amount === order.amountPaise && payment.currency === "INR");
+    // No client signature exists on this path, so Razorpay's own payment record is the proof.
+    const successful = findSettlingPayment(payments, order.razorpayOrderId, order.amountPaise);
     if (successful) {
       const confirmed = await confirmFoodPayment(order.id, order.razorpayOrderId, successful.id, order.amountPaise);
       if (confirmed) {
@@ -54,6 +51,11 @@ export async function POST(request: NextRequest) {
     }
     // Only give up on an old checkout after confirming no payment was made for it (paid orders are never "expired").
     if (expired) return expiredResponse();
+    // An unpaid checkout may not be paid while ordering is paused or no staff screen is open.
+    const ordering = await getOrderingStatus();
+    if (!ordering.open) {
+      return NextResponse.json({ error: ordering.message, orderingClosed: true }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
     return NextResponse.json({
       paymentStatus: "created", orderId: order.id, razorpayOrderId: order.razorpayOrderId,
       keyId: razorpayKeyId(), amountPaise: order.amountPaise, currency: "INR",

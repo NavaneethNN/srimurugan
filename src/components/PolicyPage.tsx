@@ -3,6 +3,7 @@ import Link from "next/link";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Icon from "@/components/Icon";
+import { siteContact } from "@/lib/siteContact";
 
 type Section = { title: string; content: ReactNode };
 
@@ -37,6 +38,18 @@ export default function PolicyPage({
               </section>
             ))}
           </div>
+          {(siteContact.phone || siteContact.email) && (
+            <section className="mt-4 rounded-2xl border border-gold/20 bg-card p-5 sm:mt-5 sm:p-8">
+              <h2 className="text-base font-semibold text-gold sm:text-lg">Contact us</h2>
+              <p className="mt-2.5 text-sm leading-relaxed text-muted sm:text-base">
+                For questions about an order or a payment, contact the cinema
+                {siteContact.phone && <> on <a href={siteContact.phone.href} className="font-semibold text-foreground hover:text-gold">{siteContact.phone.display}</a></>}
+                {siteContact.phone && siteContact.email && " or"}
+                {siteContact.email && <> at <a href={`mailto:${siteContact.email}`} className="font-semibold text-foreground hover:text-gold">{siteContact.email}</a></>}
+                , or speak to the staff at the cafe counter.
+              </p>
+            </section>
+          )}
           <p className="mt-8 text-sm leading-6 text-muted">
             These policies apply to food and beverage orders with Sri Murugan Cinema. Ticket bookings made through third-party platforms are subject to that platform’s terms.
           </p>

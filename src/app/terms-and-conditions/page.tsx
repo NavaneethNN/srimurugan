@@ -22,8 +22,8 @@ export default function TermsAndConditionsPage() {
           content: <p>Payment for food and beverage orders is online. Your order is sent to cinema staff only after the payment provider confirms that payment has been captured.</p>,
         },
         {
-          title: "Screen and seat details",
-          content: <p>Enter the correct screen and seat number when ordering. If you provide the wrong seat number, your order may be cancelled and no refund will be made.</p>,
+          title: "Seat details",
+          content: <p>Enter the correct seat number when ordering. If you provide the wrong seat number, your order may be cancelled and no refund will be made.</p>,
         },
         {
           title: "Exchanges and refunds",

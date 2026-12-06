@@ -50,7 +50,8 @@ export function normalizeVistaBaseUrl(raw: string) {
   } catch {
     throw new VistaError("Enter the full Vista Connect address, for example https://vista.example.com/WSVistaWebClient");
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new VistaError("The Vista address must start with https:// or http://");
+  // The API token travels with every request, so it must never cross the internet unencrypted.
+  if (url.protocol !== "https:") throw new VistaError("The Vista address must start with https:// (the API token is sent with every request).");
   if (url.username || url.password) throw new VistaError("Do not put a username or password in the Vista address.");
   return trimmed;
 }

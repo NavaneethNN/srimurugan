@@ -3,34 +3,53 @@
 import { ChangeEvent, DragEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import AdminNav from "@/components/AdminNav";
-import type { FoodCategory, FoodProduct } from "@/lib/foodMenu";
-import { formatPrice } from "@/lib/foodMenu";
+import MenuImportDialog from "@/components/MenuImportDialog";
+import type { FoodCategory, FoodProduct, FoodStation, ItemType } from "@/lib/foodMenu";
+import { formatPrice, ITEM_TYPE_LABELS, ITEM_TYPES, vegSymbol } from "@/lib/foodMenu";
+import { MAX_UPLOAD_BYTES } from "@/lib/imageUpload";
 
 type VariantDraft = { id?: string; name: string; price: string };
 type ProductDraft = {
   categoryId: number;
+  /** 0 = no station */
+  stationId: number;
   name: string;
   description: string;
   imageUrl: string;
   tag: string;
-  isVeg: boolean;
+  itemType: ItemType;
+  isVeg: boolean | null;
   isAvailable: boolean;
   sortOrder: number;
   variants: VariantDraft[];
 };
 
-function newProduct(categoryId = 0): ProductDraft {
+function newProduct(categoryId = 0, stationId = 0): ProductDraft {
   return {
     categoryId,
+    stationId,
     name: "",
     description: "",
     imageUrl: "",
     tag: "",
+    itemType: "veg",
     isVeg: true,
     isAvailable: true,
     sortOrder: 0,
     variants: [{ name: "Regular", price: "" }],
   };
+}
+
+type Tab = "products" | "categories" | "stations";
+
+/** The small veg / non-veg symbol, or nothing for a dessert or beverage without one. */
+function VegDot({ isVeg }: { isVeg: boolean | null }) {
+  if (isVeg === null) return null;
+  return (
+    <span className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border bg-white ${isVeg ? "border-emerald-600" : "border-red-600"}`} title={isVeg ? "Vegetarian" : "Non-vegetarian"}>
+      <span className={`h-1.5 w-1.5 rounded-full ${isVeg ? "bg-emerald-600" : "bg-red-600"}`} />
+    </span>
+  );
 }
 
 function priceToPaise(value: string) {
@@ -44,6 +63,7 @@ function priceToPaise(value: string) {
 export default function CafeMenuPage() {
   const [categories, setCategories] = useState<FoodCategory[]>([]);
   const [products, setProducts] = useState<FoodProduct[]>([]);
+  const [stations, setStations] = useState<FoodStation[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -53,10 +73,16 @@ export default function CafeMenuPage() {
   const [categoryOrder, setCategoryOrder] = useState(0);
   const [editingCategoryId, setEditingCategoryId] = useState<number | null>(null);
 
+  // Station form state
+  const [stationName, setStationName] = useState("");
+  const [stationOrder, setStationOrder] = useState(0);
+  const [editingStationId, setEditingStationId] = useState<number | null>(null);
+  const [showImport, setShowImport] = useState(false);
+
   // Product form state
   const [product, setProduct] = useState<ProductDraft>(newProduct());
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<"products" | "categories">("products");
+  const [activeTab, setActiveTab] = useState<Tab>("products");
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<number | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -72,7 +98,7 @@ export default function CafeMenuPage() {
       if (!response.ok) throw new Error(data.error || "Unable to load menu");
       setCategories(data.categories || []);
       setProducts(data.products || []);
-      setMessage(null);
+      setStations(data.stations || []);
     } catch (error) {
       setMessage({
         type: "error",
@@ -97,8 +123,14 @@ export default function CafeMenuPage() {
 
   const resetProduct = () => {
     setEditingProductId(null);
-    setProduct(newProduct(categories[0]?.id || 0));
+    setProduct(newProduct(categories[0]?.id || 0, stations[0]?.id || 0));
     setDragActiveProductImage(false);
+  };
+
+  const resetStation = () => {
+    setEditingStationId(null);
+    setStationName("");
+    setStationOrder(0);
   };
 
   // Upload menu product image handler
@@ -108,8 +140,8 @@ export default function CafeMenuPage() {
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      setMessage({ type: "error", text: "File size exceeds 10 MB limit. Please select a smaller image." });
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setMessage({ type: "error", text: "The image is larger than 4 MB. Please choose a smaller one." });
       return;
     }
 
@@ -204,6 +236,40 @@ export default function CafeMenuPage() {
     }
   };
 
+  const saveStation = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const response = await fetch(editingStationId ? `/api/admin/food-menu/stations/${editingStationId}` : "/api/admin/food-menu/stations", {
+        method: editingStationId ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: stationName.trim(), sortOrder: Number(stationOrder) }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to save station");
+      resetStation();
+      await refresh();
+      setMessage({ type: "success", text: editingStationId ? "Station updated." : "Station created. Choose its printer in Printer settings on each cafe screen." });
+    } catch (error) {
+      setMessage({ type: "error", text: error instanceof Error ? error.message : "Unable to save station" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteStation = async (station: FoodStation) => {
+    if (!confirm(`Delete the "${station.name}" station?`)) return;
+    try {
+      const response = await fetch(`/api/admin/food-menu/stations/${station.id}`, { method: "DELETE" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to delete station");
+      await refresh();
+      setMessage({ type: "success", text: "Station deleted." });
+    } catch (error) {
+      setMessage({ type: "error", text: error instanceof Error ? error.message : "Unable to delete station" });
+    }
+  };
+
   const deleteCategory = async (category: FoodCategory) => {
     if (!confirm(`Delete the "${category.name}" category? Products under it may be affected.`)) return;
     try {
@@ -247,7 +313,7 @@ export default function CafeMenuPage() {
       const response = await fetch(url, {
         method: editingProductId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...product, variants }),
+        body: JSON.stringify({ ...product, stationId: product.stationId || null, variants }),
       });
 
       const data = await response.json();
@@ -288,11 +354,13 @@ export default function CafeMenuPage() {
     setEditingProductId(item.id);
     setProduct({
       categoryId: item.categoryId,
+      stationId: item.stationId ?? 0,
       name: item.name,
       description: item.description || "",
       imageUrl: item.imageUrl || "",
       tag: item.tag || "",
-      isVeg: item.isVeg ?? true,
+      itemType: item.itemType,
+      isVeg: item.isVeg,
       isAvailable: item.isAvailable,
       sortOrder: item.sortOrder,
       variants: item.variants.map((v) => ({
@@ -318,7 +386,8 @@ export default function CafeMenuPage() {
       !searchQuery.trim() ||
       item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.tag?.toLowerCase().includes(searchQuery.toLowerCase());
+      item.tag?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      stations.find((station) => station.id === item.stationId)?.name.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCat && matchesSearch;
   });
 
@@ -334,8 +403,20 @@ export default function CafeMenuPage() {
               Cafe Menu Catalog
             </h1>
             <p className="mt-0.5 text-sm text-[#64748b]">
-              Concessions catalog, multi-tier pricing, and category hierarchies
+              Items, prices, categories, and the kitchen stations that make them
             </p>
+            <button
+              type="button"
+              onClick={() => setShowImport(true)}
+              className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[#c9d2de] bg-white px-3 text-xs font-semibold text-[#1a2433] shadow-sm hover:border-[#1f5fbf]"
+            >
+              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              Import from POS export (CSV)
+            </button>
           </div>
 
           {/* Action Tabs */}
@@ -373,6 +454,22 @@ export default function CafeMenuPage() {
                 <rect width="7" height="7" x="3" y="14" rx="1" />
               </svg>
               <span>Categories ({categories.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("stations")}
+              className={`flex flex-1 sm:flex-none items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-bold transition ${
+                activeTab === "stations"
+                  ? "bg-[#1f5fbf] hover:bg-[#174a96] text-white shadow-sm"
+                  : "text-[#4a5568] hover:text-[#1a2433]"
+              }`}
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <polyline points="6 9 6 2 18 2 18 9" />
+                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                <rect x="6" y="14" width="12" height="8" />
+              </svg>
+              <span>Stations ({stations.length})</span>
             </button>
           </div>
         </div>
@@ -519,7 +616,7 @@ export default function CafeMenuPage() {
                       Product Image
                     </label>
                     <p className="mt-0.5 text-xs text-[#4a5568]">
-                      Upload a photo (PNG, JPG, WebP up to 10MB) or enter an image URL
+                      Upload a photo (PNG, JPG, WebP up to 4 MB) or enter an image URL
                     </p>
                   </div>
 
@@ -573,7 +670,7 @@ export default function CafeMenuPage() {
                             <span>Browse Image to Upload</span>
                           </button>
                           <span className="block mt-1 text-xs text-[#4a5568]">
-                            or drag and drop here (JPG, PNG, WebP up to 10MB)
+                            or drag and drop here (JPG, PNG, WebP up to 4 MB)
                           </span>
                         </div>
                       </>
@@ -652,20 +749,60 @@ export default function CafeMenuPage() {
                     />
                   </div>
 
-                {/* Vegetarian / non-vegetarian */}
-                <fieldset className="rounded-md border border-[#dde3ea] bg-[#f7f9fc] p-3">
-                  <legend className="px-1 text-sm font-medium text-[#1a2433]">Food type</legend>
-                  <div className="flex gap-4 text-xs font-medium text-[#1a2433]">
-                    <label className="flex cursor-pointer items-center gap-2">
-                      <input type="radio" name="product-diet" checked={product.isVeg} onChange={() => setProduct({ ...product, isVeg: true })} className="accent-emerald-500" />
-                      <span className="h-3 w-3 rounded-sm border border-emerald-500 p-[2px]"><span className="block h-full w-full rounded-full bg-emerald-600" /></span> Vegetarian
+                {/* Item type and kitchen station */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="product-item-type" className="block text-sm font-medium text-[#1a2433]">
+                      Item Type <span className="text-[#1f5fbf]">*</span>
                     </label>
-                    <label className="flex cursor-pointer items-center gap-2">
-                      <input type="radio" name="product-diet" checked={!product.isVeg} onChange={() => setProduct({ ...product, isVeg: false })} className="accent-red-500" />
-                      <span className="h-3 w-3 rounded-sm border border-red-500 p-[2px]"><span className="block h-full w-full rounded-full bg-red-500" /></span> Non-vegetarian
-                    </label>
+                    <select
+                      id="product-item-type"
+                      value={product.itemType}
+                      onChange={(e) => {
+                        const itemType = e.target.value as ItemType;
+                        setProduct({ ...product, itemType, isVeg: vegSymbol(itemType, product.isVeg) });
+                      }}
+                      className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-2.5 text-xs text-[#1a2433] outline-none transition focus:border-[#1f5fbf] focus:ring-1 focus:ring-[#1f5fbf]/40"
+                    >
+                      {ITEM_TYPES.map((type) => <option key={type} value={type}>{ITEM_TYPE_LABELS[type]}</option>)}
+                    </select>
                   </div>
-                </fieldset>
+                  <div>
+                    <label htmlFor="product-station" className="block text-sm font-medium text-[#1a2433]">
+                      Station
+                    </label>
+                    <select
+                      id="product-station"
+                      value={product.stationId}
+                      onChange={(e) => setProduct({ ...product, stationId: Number(e.target.value) })}
+                      className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-2.5 text-xs text-[#1a2433] outline-none transition focus:border-[#1f5fbf] focus:ring-1 focus:ring-[#1f5fbf]/40"
+                    >
+                      <option value={0}>No station</option>
+                      {stations.map((station) => <option key={station.id} value={station.id}>{station.name}</option>)}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Desserts and beverages choose their menu symbol; veg and non-veg items have their own. */}
+                {(product.itemType === "dessert" || product.itemType === "beverage") && (
+                  <fieldset className="rounded-md border border-[#dde3ea] bg-[#f7f9fc] p-3">
+                    <legend className="px-1 text-sm font-medium text-[#1a2433]">Symbol on the menu</legend>
+                    <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium text-[#1a2433]">
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input type="radio" name="product-diet" checked={product.isVeg === true} onChange={() => setProduct({ ...product, isVeg: true })} className="accent-emerald-500" />
+                        <VegDot isVeg /> Vegetarian
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input type="radio" name="product-diet" checked={product.isVeg === false} onChange={() => setProduct({ ...product, isVeg: false })} className="accent-red-500" />
+                        <VegDot isVeg={false} /> Non-vegetarian (contains egg or meat)
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input type="radio" name="product-diet" checked={product.isVeg === null} onChange={() => setProduct({ ...product, isVeg: null })} className="accent-[#1f5fbf]" />
+                        No symbol
+                      </label>
+                    </div>
+                  </fieldset>
+                )}
 
                 {/* Available toggle */}
                 <div className="flex items-center gap-3 rounded-md border border-[#dde3ea] bg-[#f7f9fc] p-3">
@@ -856,6 +993,7 @@ export default function CafeMenuPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   {filteredProducts.map((item) => {
                     const catName = categories.find((c) => c.id === item.categoryId)?.name || "Concessions";
+                    const stationName = stations.find((station) => station.id === item.stationId)?.name;
                     return (
                       <div
                         key={item.id}
@@ -872,7 +1010,14 @@ export default function CafeMenuPage() {
                                   </span>
                                 )}
                               </div>
-                              <p className="mt-0.5 text-xs font-semibold text-[#4a5568]">{catName}</p>
+                              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#4a5568]">
+                                <VegDot isVeg={vegSymbol(item.itemType, item.isVeg)} />
+                                <span>{ITEM_TYPE_LABELS[item.itemType]}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{catName}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className={stationName ? "" : "text-amber-700"}>{stationName ?? "No station"}</span>
+                              </p>
                               {item.description && (
                                 <p className="mt-1.5 line-clamp-2 text-xs text-[#4a5568]">{item.description}</p>
                               )}
@@ -924,7 +1069,7 @@ export default function CafeMenuPage() {
               )}
             </div>
           </div>
-        ) : (
+        ) : activeTab === "categories" ? (
           /* Categories Workspace */
           <div className="grid gap-8 lg:grid-cols-[400px_1fr]">
             {/* Category Form */}
@@ -1054,8 +1199,148 @@ export default function CafeMenuPage() {
               )}
             </div>
           </div>
+        ) : (
+          /* Stations Workspace */
+          <div className="grid gap-8 lg:grid-cols-[400px_1fr]">
+            <div className="h-fit rounded-lg border border-[#dde3ea] bg-white p-4 sm:p-6 shadow-sm">
+              <div className="mb-5">
+                <h2 className="text-lg font-bold text-[#1a2433]">
+                  {editingStationId ? "Edit Station" : "Add Station"}
+                </h2>
+                <p className="text-xs text-[#4a5568]">
+                  Where items are made, such as Canteen, Kitchen or Juice Bar. Each station gets its own kitchen
+                  ticket with only its items. On every cafe screen, Printer settings choose which printer prints each station.
+                </p>
+              </div>
+
+              <form onSubmit={saveStation} className="space-y-4">
+                <div>
+                  <label htmlFor="station-name" className="block text-sm font-medium text-[#1a2433]">
+                    Station Name <span className="text-[#1f5fbf]">*</span>
+                  </label>
+                  <input
+                    id="station-name"
+                    type="text"
+                    required
+                    maxLength={60}
+                    value={stationName}
+                    onChange={(e) => setStationName(e.target.value)}
+                    className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 text-xs text-[#1a2433] placeholder-[#8a96a8] outline-none transition focus:border-[#1f5fbf]"
+                    placeholder="e.g. Canteen, Kitchen, Juice Bar"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="station-order" className="block text-sm font-medium text-[#1a2433]">
+                    Display Order
+                  </label>
+                  <input
+                    id="station-order"
+                    type="number"
+                    min="0"
+                    max="10000"
+                    value={stationOrder}
+                    onChange={(e) => setStationOrder(Number(e.target.value))}
+                    className="mt-1.5 w-full rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3.5 py-2.5 text-xs text-[#1a2433] outline-none transition focus:border-[#1f5fbf]"
+                  />
+                </div>
+
+                <div className="flex gap-2.5 pt-2">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="flex-1 rounded-md bg-[#1f5fbf] hover:bg-[#174a96] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
+                  >
+                    {saving ? "Saving..." : editingStationId ? "Update Station" : "Create Station"}
+                  </button>
+                  {editingStationId && (
+                    <button
+                      type="button"
+                      onClick={resetStation}
+                      className="rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-4 py-2.5 text-xs font-semibold text-[#4a5568] transition hover:bg-[#e8edf3] hover:text-[#1a2433]"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
+
+            <div>
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-base font-bold text-[#1a2433]">Stations ({stations.length})</h2>
+              </div>
+
+              {stations.length === 0 ? (
+                <div className="flex min-h-[250px] flex-col items-center justify-center rounded-lg border border-dashed border-[#dde3ea] bg-white p-8 text-center">
+                  <h3 className="text-sm font-bold text-[#1a2433]">No stations yet</h3>
+                  <p className="mt-1 max-w-sm text-xs text-[#4a5568]">
+                    Without stations, each order prints as one ticket on every screen&apos;s main printer.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {stations.map((station) => {
+                    const productCount = products.filter((p) => p.stationId === station.id).length;
+                    return (
+                      <div
+                        key={station.id}
+                        className="flex flex-col justify-between rounded-lg border border-[#dde3ea] bg-white p-4 shadow-sm transition hover:border-[#1f5fbf]/50"
+                      >
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <h3 className="text-sm font-bold text-[#1a2433]">{station.name}</h3>
+                            <p className="mt-1 text-xs text-[#4a5568]">
+                              Sort index: {station.sortOrder} • <span className="font-semibold text-[#1f5fbf]">{productCount} items</span>
+                            </p>
+                          </div>
+                          <span className="rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-2 py-0.5 font-mono text-xs text-[#1f5fbf]">
+                            #{station.id}
+                          </span>
+                        </div>
+
+                        <div className="mt-4 flex gap-2 border-t border-[#dde3ea] pt-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingStationId(station.id);
+                              setStationName(station.name);
+                              setStationOrder(station.sortOrder);
+                            }}
+                            className="flex-1 rounded-md border border-[#c9d2de] bg-[#f7f9fc] px-3 py-1.5 text-xs font-semibold text-[#1a2433] transition hover:border-[#1f5fbf]/50"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteStation(station)}
+                            className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </div>
+      {showImport && (
+        <MenuImportDialog
+          onClose={() => setShowImport(false)}
+          onImported={(summary) => {
+            setShowImport(false);
+            // The old categories and products are gone: start an empty form.
+            setEditingProductId(null);
+            setProduct(newProduct());
+            setSelectedCategoryFilter("all");
+            void refresh().then(() => setMessage({ type: "success", text: summary }));
+          }}
+        />
+      )}
     </main>
   );
 }

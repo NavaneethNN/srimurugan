@@ -2,17 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
-import type { OrderStatusLog } from "@/lib/schema";
+import type { KotPrints, OrderStatusLog } from "@/lib/schema";
 import { useRouter } from "next/navigation";
 import { formatPrice } from "@/lib/foodMenu";
-import KitchenOrderTicketModal, { KotOrder } from "@/components/KitchenOrderTicket";
+import KitchenOrderTicketModal, { kotTickets, type KotOrder } from "@/components/KitchenOrderTicket";
+import { KotPrintArea } from "@/components/KotPaper";
+import OrderingSwitch from "@/components/OrderingSwitch";
+import AdminPasswordPrompt from "@/components/AdminPasswordPrompt";
+import PrinterSetup from "@/components/PrinterSetup";
+import { useKotPrinter } from "@/components/useKotPrinter";
 import Icon from "@/components/Icon";
+import type { OrderingStatus } from "@/lib/cafeOrdering";
+import type { StationItem } from "@/lib/kitchenStations";
 
 type Order = {
   id: number;
   customerName: string | null;
   seat: string;
-  items: { name: string; variantName?: string; quantity: number }[];
+  items: StationItem[];
   status: string;
   amountPaise: number | null;
   acceptedBy?: string | null;
@@ -26,6 +33,7 @@ type Order = {
   vistaBookingId?: string | null;
   vistaBookingNumber?: string | null;
   vistaError?: string | null;
+  kotPrints?: KotPrints | null;
   createdAt: string;
 };
 
@@ -53,144 +61,121 @@ function waitTone(minutes: number) {
 
 const SOUND_PREF_KEY = "cafe_pos_sound";
 const REMINDER_MS = 6_000;
+const MAX_QUEUE_PAGES = 5;
 
 type AudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
 export default function CafePOSPage() {
   const router = useRouter();
   const [orders, setOrders] = useState<Order[]>([]);
-  const [, setCounts] = useState<Record<string, number>>({});
   const [noticeId, setNoticeId] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>("pending");
   const [confirmDeliverId, setConfirmDeliverId] = useState<number | null>(null);
   const [now, setNow] = useState(0);
-  const [user, setUser] = useState<{ id: number; name: string } | null>(null);
+  const [user, setUser] = useState<{ id: number; name: string; isAdmin?: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [hasMore, setHasMore] = useState(false);
-  const [printOrder, setPrintOrder] = useState<KotOrder | null>(null);
-  const [printedOrderIds, setPrintedOrderIds] = useState<Set<number>>(new Set());
+  // The ticket dialog keeps a snapshot, so it stays open if the order leaves the board meanwhile.
+  const [printSnapshot, setPrintSnapshot] = useState<Order | null>(null);
+  const [printProblem, setPrintProblem] = useState("");
+  const [autoPrintNotice, setAutoPrintNotice] = useState<{ orderId: number; message: string } | null>(null);
+  const [showPrinterSetup, setShowPrinterSetup] = useState(false);
+  // Printer settings are admin-only: unless an admin is signed in here, an admin's user name and
+  // password are asked every time they are opened.
+  const [askPrinterPassword, setAskPrinterPassword] = useState(false);
+  const openPrinterSettings = () => (user?.isAdmin ? setShowPrinterSetup(true) : setAskPrinterPassword(true));
+  const [ordering, setOrdering] = useState<OrderingStatus | null>(null);
   const [soundOn, setSoundOn] = useState(true);
   const [audioReady, setAudioReady] = useState(false);
   const [vistaRetryId, setVistaRetryId] = useState<number | null>(null);
   const audioCtx = useRef<AudioContext | null>(null);
   const prevPendingCount = useRef(0);
 
-  useEffect(() => {
-    // Deferred so state is set from a callback (not synchronously in the effect body).
-    const timer = window.setTimeout(() => {
-      try {
-        const raw = localStorage.getItem("cafe_kot_printed_order_ids");
-        if (raw) {
-          const arr = JSON.parse(raw);
-          if (Array.isArray(arr)) setPrintedOrderIds(new Set(arr));
-        }
-      } catch {
-        /* optional */
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  const handleTogglePrinted = useCallback((orderId: number, printed: boolean) => {
-    setPrintedOrderIds((prev) => {
-      const next = new Set(prev);
-      if (printed) next.add(orderId);
-      else next.delete(orderId);
-      try {
-        localStorage.setItem("cafe_kot_printed_order_ids", JSON.stringify(Array.from(next)));
-      } catch {
-        /* optional */
-      }
-      return next;
-    });
-  }, []);
+  const printer = useKotPrinter({ stationsUrl: "/api/cafe/stations" });
   const requestId = useRef(0);
   const hasLoaded = useRef(false);
   const knownIds = useRef(new Set<number>());
   const noticeQueue = useRef<number[]>([]);
   const activeNoticeId = useRef<number | null>(null);
+  // ETag of the last single-page queue; the server answers 304 while nothing has changed.
+  const queueEtag = useRef<string | null>(null);
 
   const showNextNotice = useCallback((active: Order[]) => {
     if (activeNoticeId.current !== null) return;
-    noticeQueue.current = noticeQueue.current.filter((id) =>
-      active.some((order) => order.id === id && order.status === "pending")
-    );
+    const waiting = new Set(active.filter((order) => order.status === "pending").map((order) => order.id));
+    noticeQueue.current = noticeQueue.current.filter((id) => waiting.has(id));
     const next = noticeQueue.current.shift();
     if (next === undefined) return;
     activeNoticeId.current = next;
     setNoticeId(next);
   }, []);
 
-  const loadOrders = useCallback(
-    async (cursor?: number) => {
-      const id = ++requestId.current;
-      try {
-        const url = cursor
-          ? `/api/cafe/food-orders?status=active&limit=100&cursor=${cursor}`
-          : "/api/cafe/food-orders?status=active&limit=100";
-        const response = await fetch(url, { cache: "no-store" });
-        const data = await response.json();
+  const loadOrders = useCallback(async () => {
+    const id = ++requestId.current;
+    try {
+      // The open queue is small, so fetch all of it (oldest first, a few pages at most).
+      let incoming: Order[] = [];
+      let cursor: number | null = null;
+      let pages = 0;
+      do {
+        const url: string = `/api/cafe/food-orders?status=active&limit=100${cursor ? `&cursor=${cursor}` : ""}`;
+        const headers: HeadersInit = pages === 0 && queueEtag.current ? { "If-None-Match": queueEtag.current } : {};
+        const response = await fetch(url, { cache: "no-store", headers });
         if (response.status === 401) {
           router.replace("/cafe/login");
           return;
         }
-        if (!response.ok) throw new Error(data.error || "Unable to load orders.");
-        if (id !== requestId.current) return;
-        const incoming = (data.orders as Order[])
-          .slice()
-          .sort(
-            (a, b) =>
-              Number(b.status === "pending") - Number(a.status === "pending") || a.id - b.id
-          );
-        const active = cursor ? [...incoming] : incoming;
-        if (hasLoaded.current) {
-          for (const order of incoming) {
-            if (order.status === "pending" && !knownIds.current.has(order.id)) {
-              noticeQueue.current.push(order.id);
-            }
+        if (response.status === 304) {
+          // Nothing changed since the last poll: keep the current cards and skip re-rendering.
+          if (id === requestId.current) {
+            setUpdatedAt(new Date());
+            setError("");
           }
+          return;
         }
-        for (const order of incoming) knownIds.current.add(order.id);
-        hasLoaded.current = true;
-        if (
-          activeNoticeId.current !== null &&
-          !active.some((order) => order.id === activeNoticeId.current && order.status === "pending")
-        ) {
-          activeNoticeId.current = null;
-          setNoticeId(null);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to load orders.");
+        incoming = incoming.concat(data.orders as Order[]);
+        cursor = data.nextCursor;
+        if (pages === 0) {
+          queueEtag.current = cursor === null ? response.headers.get("ETag") : null;
+          if (data.ordering) setOrdering(data.ordering as OrderingStatus);
         }
-        if (cursor) {
-          setOrders((prev) => {
-            const merged = [...prev, ...incoming].sort(
-              (a, b) =>
-                Number(b.status === "pending") - Number(a.status === "pending") || a.id - b.id
-            );
-            return merged.filter(
-              (order, index, arr) => arr.findIndex((o) => o.id === order.id) === index
-            );
-          });
-          showNextNotice(incoming);
-        } else {
-          showNextNotice(active);
-          setOrders(active);
+        pages += 1;
+      } while (cursor !== null && pages < MAX_QUEUE_PAGES);
+      if (id !== requestId.current) return;
+
+      if (hasLoaded.current) {
+        for (const order of incoming) {
+          if (order.status === "pending" && !knownIds.current.has(order.id)) noticeQueue.current.push(order.id);
         }
-        setCounts(data.counts || {});
-        setHasMore(data.nextCursor !== null);
-        setUpdatedAt(new Date());
-        setError("");
-      } catch (cause) {
-        if (id === requestId.current) {
-          setError(cause instanceof Error ? cause.message : "Unable to load orders.");
-        }
-      } finally {
-        if (id === requestId.current) setLoading(false);
       }
-    },
-    [router, showNextNotice]
-  );
+      for (const order of incoming) knownIds.current.add(order.id);
+      hasLoaded.current = true;
+      if (
+        activeNoticeId.current !== null &&
+        !incoming.some((order) => order.id === activeNoticeId.current && order.status === "pending")
+      ) {
+        activeNoticeId.current = null;
+        setNoticeId(null);
+      }
+      showNextNotice(incoming);
+      setOrders(incoming);
+      setHasMore(cursor !== null);
+      setUpdatedAt(new Date());
+      setError("");
+    } catch (cause) {
+      if (id === requestId.current) {
+        queueEtag.current = null;
+        setError(cause instanceof Error ? cause.message : "Unable to load orders.");
+      }
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }, [router, showNextNotice]);
 
   useEffect(() => {
     async function checkSession() {
@@ -254,6 +239,112 @@ export default function CafePOSPage() {
     showNextNotice(orders);
   }
 
+  // ── Kitchen tickets ──
+  const printOrder = printSnapshot ? orders.find((order) => order.id === printSnapshot.id) ?? printSnapshot : null;
+
+  const setKotPrints = useCallback((orderId: number, kotPrints: KotPrints | null) => {
+    if (!kotPrints) return;
+    setOrders((current) => current.map((order) => (order.id === orderId ? { ...order, kotPrints } : order)));
+  }, []);
+
+  // Tickets (`orderId:station`) this screen is printing or has printed, so it never prints one twice.
+  const ticketsInHand = useRef(new Set<string>());
+  const { print: printTicket, routeFor, printerById } = printer;
+  const staffName = user?.name;
+
+  /**
+   * Prints the order's station tickets that this screen prints and no screen has printed yet. The
+   * server hands each first print to exactly one screen; if printing then fails, the claim is given
+   * back so the ticket can be printed again. With `onlyReady`, tickets whose printer is not
+   * connected are left for later. Resolves to the problems, if any.
+   */
+  const printNewTickets = useCallback(async (order: Order, onlyReady = false): Promise<string[]> => {
+    const problems: string[] = [];
+    const tickets = kotTickets(order, staffName);
+    for (const { key, label, ticket } of tickets) {
+      const printerId = routeFor(key);
+      const handle = `${order.id}:${key}`;
+      if (!printerId || order.kotPrints?.[key] || ticketsInHand.current.has(handle)) continue;
+      if (onlyReady && printerById(printerId)?.state !== "ready") continue;
+      ticketsInHand.current.add(handle);
+      let claimed = false;
+      try {
+        const response = await fetch(`/api/cafe/food-orders/${order.id}/kot`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ station: key, auto: true }),
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data) throw new Error(data?.error || "Could not reach the server.");
+        if (!data.claimed) continue;
+        claimed = true;
+        setKotPrints(order.id, data.kotPrints);
+        await printTicket(ticket, printerId);
+      } catch (cause) {
+        ticketsInHand.current.delete(handle);
+        if (claimed) {
+          void fetch(`/api/cafe/food-orders/${order.id}/kot?station=${encodeURIComponent(key)}`, { method: "DELETE" })
+            .then((response) => response.json())
+            .then((data) => setKotPrints(order.id, data?.kotPrints ?? null))
+            .catch(() => undefined);
+        }
+        const message = cause instanceof Error ? cause.message : "The ticket could not be printed.";
+        problems.push(tickets.length > 1 ? `${label}: ${message}` : message);
+      }
+    }
+    return problems;
+  }, [printTicket, printerById, routeFor, setKotPrints, staffName]);
+
+  /** Records a print made from the ticket dialog (the first one, or a reprint). */
+  const recordPrint = useCallback(async (order: KotOrder, stationKey: string) => {
+    ticketsInHand.current.add(`${order.id}:${stationKey}`);
+    try {
+      const response = await fetch(`/api/cafe/food-orders/${order.id}/kot`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ station: stationKey, auto: false }),
+      });
+      const data = await response.json();
+      if (response.ok && data.claimed) setKotPrints(order.id, data.kotPrints);
+    } catch {
+      /* the ticket printed; the record is only for the board */
+    }
+  }, [setKotPrints]);
+
+  /** Station tickets of the order that this screen prints and nobody has printed yet. */
+  const unprintedHere = useCallback((order: Order) =>
+    kotTickets(order).filter(({ key }) => routeFor(key) && !order.kotPrints?.[key]), [routeFor]);
+
+  // Automatic printing: one new order at a time, oldest first, each ticket tried once by this screen.
+  const autoTried = useRef(new Set<string>());
+  const autoBusy = useRef(false);
+  const [autoRound, setAutoRound] = useState(0);
+  const autoPrintOn = printer.settings.autoPrint && printer.loaded && !printer.searching;
+  useEffect(() => {
+    if (!autoPrintOn || autoBusy.current) return;
+    const waiting = (order: Order) => unprintedHere(order).filter(({ key }) =>
+      !autoTried.current.has(`${order.id}:${key}`) && printerById(routeFor(key))?.state === "ready");
+    const next = newOrders.find((order) => waiting(order).length > 0);
+    if (!next) return;
+    autoBusy.current = true;
+    for (const { key } of waiting(next)) autoTried.current.add(`${next.id}:${key}`);
+    void printNewTickets(next, true)
+      .then((problems) => {
+        if (problems.length) {
+          setAutoPrintNotice({ orderId: next.id, message: `Ticket for seat ${next.seat} (#${next.id}) did not print: ${problems.join(" ")}` });
+        }
+      })
+      .finally(() => {
+        autoBusy.current = false;
+        setAutoRound((round) => round + 1);
+      });
+  }, [autoPrintOn, newOrders, printNewTickets, printerById, routeFor, unprintedHere, autoRound]);
+
+  function openTicket(order: Order, problem = "") {
+    setPrintProblem(problem);
+    setPrintSnapshot(order);
+  }
+
   async function updateStatus(order: Order, next: "preparing" | "completed") {
     setSavingId(order.id);
     setError("");
@@ -265,9 +356,14 @@ export default function CafePOSPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to update order.");
-      setOrders((current) => current.map((item) => (item.id === order.id ? data.order : item)));
-      // Open the ticket right away; it only counts as printed once Print is actually pressed.
-      if (next === "preparing") setPrintOrder(data.order);
+      const updated = data.order as Order;
+      setOrders((current) => current.map((item) => (item.id === order.id ? updated : item)));
+      // Accepting prints this screen's tickets, unless they were printed when the order arrived.
+      if (next === "preparing" && unprintedHere(updated).length) {
+        void printNewTickets(updated).then((problems) => {
+          if (problems.length) openTicket(updated, `The ticket did not print: ${problems.join(" ")}`);
+        });
+      }
       setConfirmDeliverId(null);
       if (activeNoticeId.current === order.id) dismissNotice();
     } catch (cause) {
@@ -335,7 +431,7 @@ export default function CafePOSPage() {
   }
 
   // ── New-order alert: chime + repeating reminder + tab-title flash while orders are waiting ──
-  const pendingCount = orders.filter((order) => order.status === "pending").length;
+  const pendingCount = newOrders.length;
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -431,6 +527,8 @@ export default function CafePOSPage() {
     router.replace("/cafe/login");
   }
 
+  const printerAttention = printer.offline.length > 0;
+
   const clock = now
     ? new Date(now).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })
     : "";
@@ -441,6 +539,8 @@ export default function CafePOSPage() {
     const waited = minutesSince(isNew ? order.createdAt : order.acceptedAt || order.createdAt, now);
     const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
     const confirming = confirmDeliverId === order.id;
+    const tickets = kotTickets(order);
+    const toPrintHere = unprintedHere(order).length > 0;
 
     return (
       <article
@@ -479,6 +579,9 @@ export default function CafePOSPage() {
                 {item.variantName && item.variantName !== "Regular" && (
                   <span className="ml-1.5 text-base font-medium text-[#4a5568]">({item.variantName})</span>
                 )}
+                {tickets.length > 1 && item.stationName && (
+                  <span className="ml-2 whitespace-nowrap rounded bg-[#eef1f5] px-1.5 py-0.5 align-middle text-xs font-semibold text-[#4a5568]">{item.stationName}</span>
+                )}
               </span>
             </li>
           ))}
@@ -488,6 +591,20 @@ export default function CafePOSPage() {
           {itemCount} {itemCount === 1 ? "item" : "items"} · {order.customerName || "Guest"} · Paid {formatPrice(order.amountPaise)}
           {!isNew && order.acceptedBy ? ` · Accepted by ${order.acceptedBy} at ${formatOrderTime(order.acceptedAt || order.createdAt)}` : ""}
         </p>
+        {/* Kitchen tickets: one per station */}
+        {tickets.map(({ key, label }) => {
+          const record = order.kotPrints?.[key];
+          const name = tickets.length > 1 ? `${label} ticket` : "Ticket";
+          if (!record && (tickets.length === 1 || isNew)) return null;
+          return record ? (
+            <p key={key} className="mx-4 mt-1 flex items-center gap-1.5 text-sm font-semibold text-emerald-700">
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+              {name} printed {formatOrderTime(record.at)}{record.by ? ` by ${record.by}` : ""}
+            </p>
+          ) : (
+            <p key={key} className="mx-4 mt-1 text-sm font-semibold text-amber-800">{name} not printed yet</p>
+          );
+        })}
 
         {vistaBlock(order)}
 
@@ -503,7 +620,7 @@ export default function CafePOSPage() {
               <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
-              {saving ? "Accepting…" : "Accept & Print"}
+              {saving ? "Accepting…" : toPrintHere ? "Accept & Print" : "Accept"}
             </button>
           ) : confirming ? (
             <div className="space-y-2" role="group" aria-label={`Confirm delivery for seat ${order.seat}`}>
@@ -542,7 +659,7 @@ export default function CafePOSPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setPrintOrder(order)}
+                onClick={() => openTicket(order)}
                 aria-label={`Print ticket again for order ${order.id}`}
                 className="flex min-h-16 w-20 flex-col items-center justify-center rounded-lg border-2 border-[#c9d2de] bg-white text-sm font-semibold text-[#4a5568] hover:bg-[#eef1f5]"
               >
@@ -574,7 +691,7 @@ export default function CafePOSPage() {
           </span>
           <div className="min-w-0 flex-1">
             <h2 className="text-xl font-bold text-[#1a2433]">{isNew ? "New orders" : "Preparing"}</h2>
-            <p className="text-sm text-[#4a5568]">{isNew ? "Tap Accept & Print, then make the food" : "Tap Delivered after giving food to the seat"}</p>
+            <p className="text-sm text-[#4a5568]">{isNew ? "Tap Accept, then make the food" : "Tap Delivered after giving food to the seat"}</p>
           </div>
           <span className={`rounded-lg px-3 py-1 text-2xl font-bold tabular-nums ${isNew ? "bg-amber-100 text-amber-800" : "bg-[#1f5fbf]/10 text-[#1f5fbf]"}`}>
             {list.length}
@@ -636,6 +753,21 @@ export default function CafePOSPage() {
           </span>
           <button
             type="button"
+            onClick={openPrinterSettings}
+            aria-label={`Printer settings${printerAttention ? `. Not connected: ${printer.offline.map((item) => item.name).join(", ")}` : ""}`}
+            className={`inline-flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-md border-2 px-3 text-base font-semibold ${
+              printerAttention ? "border-amber-300 bg-amber-50 text-amber-900" : "border-[#c9d2de] bg-white text-[#1a2433] hover:bg-[#eef1f5]"
+            }`}
+          >
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <polyline points="6 9 6 2 18 2 18 9" />
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+              <rect x="6" y="14" width="12" height="8" />
+            </svg>
+            <span className="hidden sm:inline">{printerAttention ? "Printer offline" : printer.settings.autoPrint ? "Auto-print on" : "Printer"}</span>
+          </button>
+          <button
+            type="button"
             onClick={toggleSound}
             aria-pressed={soundOn}
             aria-label={soundOn ? "Sound on" : "Sound off"}
@@ -653,6 +785,7 @@ export default function CafePOSPage() {
           >
             Sign out
           </button>
+          {ordering && <OrderingSwitch status={ordering} endpoint="/api/cafe/ordering" onChange={setOrdering} size="lg" />}
         </div>
       </header>
 
@@ -673,17 +806,32 @@ export default function CafePOSPage() {
         </p>
       )}
 
-      {hasMore && (
-        <div className="flex items-center justify-center gap-3 border-b border-[#dde3ea] bg-white px-4 py-2 text-base text-[#4a5568]">
-          More than 100 orders are open. Showing the oldest first.
-          <button
-            type="button"
-            onClick={() => void loadOrders(orders[orders.length - 1]?.id)}
-            className="min-h-10 rounded-md bg-[#1f5fbf] px-4 font-semibold text-white"
-          >
-            Show more
+      {autoPrintNotice && (
+        <div role="alert" className="flex flex-wrap items-center justify-center gap-3 border-b border-amber-300 bg-amber-50 px-4 py-3 text-base font-semibold text-amber-900">
+          <span>{autoPrintNotice.message}</span>
+          {orders.some((order) => order.id === autoPrintNotice.orderId) && (
+            <button
+              type="button"
+              onClick={() => {
+                const order = orders.find((item) => item.id === autoPrintNotice.orderId);
+                if (order) openTicket(order);
+                setAutoPrintNotice(null);
+              }}
+              className="min-h-11 rounded-md border-2 border-amber-400 bg-white px-3 font-bold hover:bg-amber-100"
+            >
+              Open ticket
+            </button>
+          )}
+          <button type="button" onClick={() => setAutoPrintNotice(null)} className="min-h-11 rounded-md px-3 font-bold underline-offset-2 hover:underline">
+            Dismiss
           </button>
         </div>
+      )}
+
+      {hasMore && (
+        <p className="border-b border-[#dde3ea] bg-white px-4 py-2 text-center text-base text-[#4a5568]">
+          More than {MAX_QUEUE_PAGES * 100} orders are open. Showing the oldest first.
+        </p>
       )}
 
       {/* Small screens: two big tabs */}
@@ -753,16 +901,29 @@ export default function CafePOSPage() {
         </aside>
       )}
 
-      {/* Kitchen Order Ticket (KOT) Print Modal */}
       {printOrder && (
         <KitchenOrderTicketModal
           order={printOrder}
+          printer={printer}
           currentStaffName={user?.name}
-          isPrinted={printedOrderIds.has(printOrder.id)}
-          onTogglePrinted={handleTogglePrinted}
-          onClose={() => setPrintOrder(null)}
+          notice={printProblem}
+          onPrinted={recordPrint}
+          onOpenSetup={openPrinterSettings}
+          onClose={() => setPrintSnapshot(null)}
         />
       )}
+      {askPrinterPassword && (
+        <AdminPasswordPrompt
+          purpose="printer settings"
+          onCancel={() => setAskPrinterPassword(false)}
+          onUnlocked={() => {
+            setAskPrinterPassword(false);
+            setShowPrinterSetup(true);
+          }}
+        />
+      )}
+      {showPrinterSetup && <PrinterSetup printer={printer} onClose={() => setShowPrinterSetup(false)} />}
+      <KotPrintArea job={printer.job} />
     </main>
   );
 }

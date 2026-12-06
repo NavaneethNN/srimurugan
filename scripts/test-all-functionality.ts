@@ -125,28 +125,28 @@ async function main() {
   // Fetch active cafe user from DB
   const db = getDb();
   const [activeStaff] = await db.select().from(cafeUsers).where(eq(cafeUsers.isActive, true)).limit(1);
-  assert.ok(activeStaff, "At least one active cafe staff user must exist for testing");
+  assert.ok(activeStaff?.username, "At least one active cafe staff user with a user name must exist for testing");
 
   // Test invalid PIN
   await checkRoute("Cafe Login with Invalid PIN (Expect 401)", "/api/cafe/auth", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ pin: "000000" }),
+    body: JSON.stringify({ username: activeStaff.username ?? "0000", pin: "0000" }),
   }, 401);
 
-  // Login with valid PIN (let's create a temporary test staff with known PIN "123456" if needed)
+  // Login with valid PIN (let's create a temporary test staff with known PIN "9876" if needed)
   console.log(`  Testing cafe login with staff: ${activeStaff.name}...`);
   // Temporarily set a test PIN for verification and guarantee restoration
   const { hashPin } = await import("../src/lib/cafeAuth");
-  const testPin = "987654";
+  const testPin = "9876";
   const originalStaffPin = activeStaff.pin;
-  await db.update(cafeUsers).set({ pin: hashPin(testPin) }).where(eq(cafeUsers.id, activeStaff.id));
+  await db.update(cafeUsers).set({ pin: await hashPin(testPin) }).where(eq(cafeUsers.id, activeStaff.id));
 
   try {
     const cafeLoginRes = await checkRoute("Cafe Login with Correct PIN", "/api/cafe/auth", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pin: testPin }),
+      body: JSON.stringify({ username: activeStaff.username, pin: testPin }),
     }, 200);
 
     const cafeCookie = cafeLoginRes.res.headers.get("set-cookie") || "";
@@ -188,20 +188,22 @@ async function main() {
   await checkRoute("Admin Staff Page", "/admin/cafe-users");
   await checkRoute("Admin Movies Page", "/admin/movies");
 
-  const adminPass = process.env.ADMIN_PASSWORD || "admin123";
+  // An admin account's user name and password (the first admin is "admin" with the old ADMIN_PASSWORD).
+  const adminUser = process.env.ADMIN_USERNAME || "admin";
+  const adminPass = process.env.ADMIN_TEST_PASSWORD || process.env.ADMIN_PASSWORD || "admin123";
 
   // Invalid password
   await checkRoute("Admin Login with Wrong Password (Expect 401)", "/api/admin/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password: "wrong-password-xyz" }),
+    body: JSON.stringify({ username: adminUser, password: "wrong-password-xyz" }),
   }, 401);
 
   // Correct password
   const adminLoginRes = await checkRoute("Admin Login with Correct Password", "/api/admin/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password: adminPass }),
+    body: JSON.stringify({ username: adminUser, password: adminPass }),
   }, 200);
 
   const adminCookie = adminLoginRes.res.headers.get("set-cookie") || "";

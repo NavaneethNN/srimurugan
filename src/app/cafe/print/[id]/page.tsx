@@ -3,7 +3,11 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import KitchenOrderTicketModal, { KotOrder } from "@/components/KitchenOrderTicket";
+import KitchenOrderTicketModal, { type KotOrder } from "@/components/KitchenOrderTicket";
+import { KotPrintArea } from "@/components/KotPaper";
+import AdminPasswordPrompt from "@/components/AdminPasswordPrompt";
+import PrinterSetup from "@/components/PrinterSetup";
+import { useKotPrinter } from "@/components/useKotPrinter";
 import Icon from "@/components/Icon";
 
 export default function CafePrintPage() {
@@ -16,27 +20,33 @@ export default function CafePrintPage() {
   const [order, setOrder] = useState<KotOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [staffUser, setStaffUser] = useState<{ id: number; name: string } | null>(null);
+  const [staffUser, setStaffUser] = useState<{ id: number; name: string; isAdmin?: boolean } | null>(null);
+  const [showPrinterSetup, setShowPrinterSetup] = useState(false);
+  // Printer settings are admin-only: unless an admin is signed in here, an admin's user name and
+  // password are asked every time they are opened.
+  const [askPrinterPassword, setAskPrinterPassword] = useState(false);
+  const printer = useKotPrinter({ stationsUrl: "/api/cafe/stations" });
 
   useEffect(() => {
     async function init() {
       try {
-        const sessionRes = await fetch("/api/cafe/session", { cache: "no-store" });
-        if (!sessionRes.ok) {
-          router.replace("/cafe/login");
-          return;
-        }
-        const sessionData = await sessionRes.json();
-        setStaffUser(sessionData.user);
-
         if (!orderId || !Number.isSafeInteger(orderId)) {
           setError("Invalid order ID.");
           setLoading(false);
           return;
         }
 
-        const orderRes = await fetch(`/api/cafe/food-orders/${orderId}`, { cache: "no-store" });
-        const orderData = await orderRes.json();
+        // Session and order load together; the order route checks the session itself.
+        const [sessionRes, orderRes] = await Promise.all([
+          fetch("/api/cafe/session", { cache: "no-store" }),
+          fetch(`/api/cafe/food-orders/${orderId}`, { cache: "no-store" }),
+        ]);
+        if (!sessionRes.ok || orderRes.status === 401) {
+          router.replace("/cafe/login");
+          return;
+        }
+        const [sessionData, orderData] = await Promise.all([sessionRes.json(), orderRes.json()]);
+        setStaffUser(sessionData.user);
         if (!orderRes.ok) {
           throw new Error(orderData.error || "Order not found.");
         }
@@ -49,6 +59,20 @@ export default function CafePrintPage() {
     }
     void init();
   }, [orderId, router]);
+
+  async function recordPrint(printed: KotOrder, stationKey: string) {
+    try {
+      const response = await fetch(`/api/cafe/food-orders/${printed.id}/kot`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ station: stationKey, auto: false }),
+      });
+      const data = await response.json();
+      if (response.ok && data.claimed) setOrder((current) => (current ? { ...current, kotPrints: data.kotPrints } : current));
+    } catch {
+      /* the ticket printed; the record is only for the board */
+    }
+  }
 
   if (loading) {
     return (
@@ -79,11 +103,25 @@ export default function CafePrintPage() {
     <div className="min-h-screen bg-[#eef1f5]">
       <KitchenOrderTicketModal
         order={order}
+        printer={printer}
         currentStaffName={staffUser?.name}
+        onPrinted={(printed, stationKey) => void recordPrint(printed, stationKey)}
+        onOpenSetup={() => (staffUser?.isAdmin ? setShowPrinterSetup(true) : setAskPrinterPassword(true))}
         onClose={() => router.push("/cafe/pos")}
-        autoLaunchPrint={autoPrint}
+        autoPrint={autoPrint}
       />
+      {askPrinterPassword && (
+        <AdminPasswordPrompt
+          purpose="printer settings"
+          onCancel={() => setAskPrinterPassword(false)}
+          onUnlocked={() => {
+            setAskPrinterPassword(false);
+            setShowPrinterSetup(true);
+          }}
+        />
+      )}
+      {showPrinterSetup && <PrinterSetup printer={printer} onClose={() => setShowPrinterSetup(false)} />}
+      <KotPrintArea job={printer.job} />
     </div>
   );
 }
-

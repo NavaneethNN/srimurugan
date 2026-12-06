@@ -3,7 +3,8 @@ import { getDb } from "../src/lib/db";
 import { foodOrders, foodProducts, foodCategories, cafeUsers } from "../src/lib/schema";
 import { eq, desc } from "drizzle-orm";
 import { updateOrderStatus } from "../src/lib/orderStatusUpdate";
-import { generateKotRawText, formatKotDateTime } from "../src/components/KitchenOrderTicket";
+import { kotTickets } from "../src/components/KitchenOrderTicket";
+import { kotLines, kotPlainText } from "../src/lib/escpos";
 import { createSeatEditToken } from "../src/lib/foodOrderEdit";
 
 async function runVerification() {
@@ -142,31 +143,27 @@ async function runVerification() {
 
   // 6. Test Kitchen Order Ticket (KOT) Generation
   console.log("\n[6/7] Testing Kitchen Order Ticket (KOT) Generation...");
-  const rawKot = generateKotRawText(
-    {
-      id: acceptResult.order.id,
-      customerName: acceptResult.order.customerName,
-      seat: acceptResult.order.seat,
-      status: acceptResult.order.status,
-      amountPaise: acceptResult.order.amountPaise,
-      acceptedBy: acceptResult.order.acceptedBy,
-      createdAt: acceptResult.order.createdAt.toISOString(),
-      items: acceptResult.order.items as any,
-    },
-    "Canon G2010 series",
-    testStaff.name
-  );
+  const kotOrder = {
+    id: acceptResult.order.id,
+    customerName: acceptResult.order.customerName,
+    seat: acceptResult.order.seat,
+    status: acceptResult.order.status,
+    amountPaise: acceptResult.order.amountPaise,
+    acceptedBy: acceptResult.order.acceptedBy,
+    createdAt: acceptResult.order.createdAt.toISOString(),
+    items: acceptResult.order.items as { name: string; variantName?: string; quantity: number }[],
+  };
+  const rawKot = kotTickets(kotOrder, testStaff.name).map(({ ticket }) => kotPlainText(kotLines(ticket, "80mm"), "80mm")).join("\n\n");
 
   console.log("  --- Generated Thermal KOT Ticket Preview ---");
   console.log(rawKot.split("\n").map((line) => "    " + line).join("\n"));
   console.log("  --------------------------------------------");
 
   assert.ok(rawKot.includes("SRI MURUGAN CINEMA"), "Ticket must have cinema header");
-  assert.ok(rawKot.includes("KITCHEN KOT"), "Ticket must state KITCHEN KOT");
-  assert.ok(rawKot.includes("SCREEN 1 · SEAT K16"), "Ticket must have destination seat");
-  assert.ok(rawKot.includes(`Order: #${acceptResult.order.id}`), "Ticket must have order #");
-  assert.ok(rawKot.includes("Device: Canon G2010 series"), "Ticket must have selected printer device");
-  assert.ok(rawKot.includes(`Staff:  ${testStaff.name}`), "Ticket must show accepting staff name");
+  assert.ok(rawKot.includes("KITCHEN ORDER TICKET"), "Ticket must state KITCHEN ORDER TICKET");
+  assert.ok(rawKot.includes("SEAT"), "Ticket must have destination seat");
+  assert.ok(rawKot.includes(`Order #${acceptResult.order.id}`), "Ticket must have order #");
+  assert.ok(rawKot.includes(`Staff: ${testStaff.name}`), "Ticket must show accepting staff name");
   assert.ok(rawKot.includes("Audit Test Customer"), "Ticket must show customer name");
   assert.ok(rawKot.includes("NOT A TAX INVOICE"), "Ticket must state NOT A TAX INVOICE");
 

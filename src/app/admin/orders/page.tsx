@@ -3,12 +3,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AdminNav from "@/components/AdminNav";
 import { formatPrice } from "@/lib/foodMenu";
-import KitchenOrderTicketModal, { KotOrder } from "@/components/KitchenOrderTicket";
+import KitchenOrderTicketModal, { type KotOrder } from "@/components/KitchenOrderTicket";
+import { KotPrintArea } from "@/components/KotPaper";
+import PrinterSetup from "@/components/PrinterSetup";
+import { useKotPrinter } from "@/components/useKotPrinter";
+import OrderingSwitch from "@/components/OrderingSwitch";
+import type { OrderingStatus } from "@/lib/cafeOrdering";
+import type { StationItem } from "@/lib/kitchenStations";
+import type { KotPrints } from "@/lib/schema";
 
 type Filter = "active" | "pending" | "preparing" | "completed" | "cancelled" | "all";
 
 export type OrderStatusLog = {
-  action: "placed" | "accepted" | "completed" | "cancelled" | "seat_updated";
+  action: "placed" | "accepted" | "completed" | "cancelled" | "seat_updated" | "refunded" | "note";
   status: string;
   actorType: "customer" | "staff" | "admin" | "system";
   actorName: string;
@@ -21,7 +28,7 @@ type Order = {
   id: number;
   customerName: string | null;
   seat: string;
-  items: { name: string; variantName?: string; quantity: number }[];
+  items: StationItem[];
   status: string;
   amountPaise: number | null;
   razorpayPaymentId: string | null;
@@ -34,6 +41,11 @@ type Order = {
   statusLogs?: OrderStatusLog[] | null;
   vistaStatus?: "sending" | "sent" | "failed" | "check" | null;
   vistaBookingId?: string | null;
+  kotPrints?: KotPrints | null;
+  refundStatus?: "pending" | "refunded" | "failed" | null;
+  razorpayRefundId?: string | null;
+  refundedAt?: string | null;
+  refundError?: string | null;
   createdAt: string;
 };
 
@@ -128,7 +140,10 @@ export default function FoodOrdersPage() {
   const [search, setSearch] = useState("");
   const [orders, setOrders] = useState<Order[]>([]);
   const [printOrder, setPrintOrder] = useState<KotOrder | null>(null);
+  const [showPrinterSetup, setShowPrinterSetup] = useState(false);
+  const printer = useKotPrinter({ stationsUrl: "/api/admin/food-menu/stations" });
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [ordering, setOrdering] = useState<OrderingStatus | null>(null);
   const [nextCursor, setNextCursor] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -138,6 +153,7 @@ export default function FoodOrdersPage() {
   const [browsingHistory, setBrowsingHistory] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [expandedLogs, setExpandedLogs] = useState<Record<number, boolean>>({});
+  const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
 
   const toggleLogs = (id: number) => {
     setExpandedLogs((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -146,6 +162,7 @@ export default function FoodOrdersPage() {
   const requestId = useRef(0);
   const loadingMoreRef = useRef(false);
   const browsingHistoryRef = useRef(false);
+  const lastPage = useRef<{ url: string; etag: string } | null>(null);
 
   const loadOrders = useCallback(async (cursor: number | null = null) => {
     const id = ++requestId.current;
@@ -161,17 +178,32 @@ export default function FoodOrdersPage() {
     try {
       const params = new URLSearchParams({ status: filter });
       if (cursor !== null) params.set("cursor", String(cursor));
-      const response = await fetch(`/api/admin/food-orders?${params}`, { cache: "no-store" });
+      const url = `/api/admin/food-orders?${params}`;
+      // A refresh of the first page sends the last ETag; 304 means nothing changed.
+      const etag = cursor === null && lastPage.current?.url === url ? lastPage.current.etag : null;
+      const response = await fetch(url, { cache: "no-store", headers: etag ? { "If-None-Match": etag } : {} });
+      if (response.status === 304) {
+        if (id === requestId.current) {
+          setUpdatedAt(new Date());
+          setError("");
+        }
+        return;
+      }
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load orders.");
       if (id !== requestId.current) return;
+      if (cursor === null) {
+        const nextEtag = response.headers.get("ETag");
+        lastPage.current = nextEtag ? { url, etag: nextEtag } : null;
+      }
 
-      setOrders((current) =>
-        cursor === null
-          ? data.orders
-          : [...current, ...data.orders.filter((order: Order) => !current.some((saved) => saved.id === order.id))]
-      );
+      setOrders((current) => {
+        if (cursor === null) return data.orders;
+        const seen = new Set(current.map((saved) => saved.id));
+        return [...current, ...(data.orders as Order[]).filter((order) => !seen.has(order.id))];
+      });
       setCounts(data.counts || {});
+      if (data.ordering) setOrdering(data.ordering);
       setNextCursor(data.nextCursor);
       setUpdatedAt(new Date());
       setError("");
@@ -219,30 +251,44 @@ export default function FoodOrdersPage() {
       : orders;
   }, [orders, search]);
 
-  async function updateStatus(order: Order, status: "preparing" | "completed" | "cancelled") {
+  async function updateStatus(order: Order, status: "preparing" | "completed" | "cancelled", refund?: boolean) {
     if (status === "cancelled" && order.status === "completed") {
       setError(`Order #${order.id} has already been delivered and cannot be cancelled.`);
       return;
     }
-    if (status === "cancelled" && !window.confirm(`Cancel order #${order.id}? The customer will see this status. Any refund must be processed manually.`)) {
-      return;
-    }
+    setCancelTarget(null);
     setSavingId(order.id);
     setError("");
     try {
       const response = await fetch(`/api/admin/food-orders/${order.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify(refund === undefined ? { status } : { status, refund }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to update order.");
+      if (data.refundError) setError(`Order #${order.id}: ${data.refundError}`);
       setOrders((current) => current.map((item) => (item.id === order.id ? data.order : item)));
       browsingHistoryRef.current = false;
       setBrowsingHistory(false);
       await loadOrders();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to update order.");
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function refundOrder(order: Order) {
+    setSavingId(order.id);
+    setError("");
+    try {
+      const response = await fetch(`/api/admin/food-orders/${order.id}/refund`, { method: "POST" });
+      const data = await response.json();
+      if (data.order) setOrders((current) => current.map((item) => (item.id === order.id ? data.order : item)));
+      if (!response.ok) throw new Error(data.error || "The refund failed.");
+    } catch (cause) {
+      setError(`Order #${order.id}: ${cause instanceof Error ? cause.message : "The refund failed."}`);
     } finally {
       setSavingId(null);
     }
@@ -295,6 +341,7 @@ export default function FoodOrdersPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <OrderingSwitch status={ordering} endpoint="/api/admin/cafe-ordering" onChange={setOrdering} />
             {updatedAt && (
               <span className="text-xs font-medium text-[#4a5568]">
                 Updated {updatedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
@@ -596,6 +643,31 @@ export default function FoodOrdersPage() {
                             )}
                           </span>
                         )}
+
+                        {order.status === "cancelled" && (
+                          order.refundStatus === "refunded" ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-700">
+                              <span>Refunded {formatPrice(order.amountPaise)}</span>
+                              {order.razorpayRefundId && <code className="font-mono">{order.razorpayRefundId}</code>}
+                            </span>
+                          ) : order.refundStatus === "pending" ? (
+                            <span className="inline-flex items-center rounded-lg border border-[#c9d2de] bg-[#f7f9fc] px-2.5 py-1 text-xs text-[#4a5568]">
+                              Refund in progress…
+                            </span>
+                          ) : (
+                            <span className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/60 bg-amber-50 px-2.5 py-1 text-xs text-amber-900">
+                              <span>{order.refundStatus === "failed" ? `Refund failed: ${order.refundError || "unknown error"}` : "Not refunded"}</span>
+                              <button
+                                type="button"
+                                disabled={savingId === order.id}
+                                onClick={() => void refundOrder(order)}
+                                className="rounded border border-amber-400 bg-white px-2 py-0.5 font-bold hover:bg-amber-100 disabled:opacity-50"
+                              >
+                                {savingId === order.id ? "Refunding…" : order.refundStatus === "failed" ? "Retry refund" : `Refund ${formatPrice(order.amountPaise)}`}
+                              </button>
+                            </span>
+                          )
+                        )}
                       </div>
                     </div>
 
@@ -657,7 +729,7 @@ export default function FoodOrdersPage() {
                           <button
                             type="button"
                             disabled={savingId === order.id}
-                            onClick={() => void updateStatus(order, "cancelled")}
+                            onClick={() => setCancelTarget(order)}
                             className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20 disabled:opacity-50"
                           >
                             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -778,6 +850,8 @@ export default function FoodOrdersPage() {
                           const isCompletedEvent = event.action === "completed";
                           const isCancelledEvent = event.action === "cancelled";
                           const isSeatUpdated = event.action === "seat_updated";
+                          const isRefund = event.action === "refunded";
+                          const isNote = event.action === "note";
 
                           return (
                             <div key={idx} className="relative text-xs">
@@ -821,6 +895,10 @@ export default function FoodOrdersPage() {
                                       ? "Delivered & Fulfilled"
                                       : isCancelledEvent
                                       ? "Order Cancelled"
+                                      : isRefund
+                                      ? "Refund Issued"
+                                      : isNote
+                                      ? "Note"
                                       : "Seat Location Updated"}
                                   </span>
 
@@ -924,12 +1002,61 @@ export default function FoodOrdersPage() {
       </div>
 
       {/* Kitchen Order Ticket (KOT) Modal */}
+      {cancelTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-order-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setCancelTarget(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-lg border border-[#c9d2de] bg-white p-5 shadow-sm">
+            <h2 id="cancel-order-title" className="text-lg font-bold text-[#1a2433]">
+              Cancel order #{cancelTarget.id} · Seat {cancelTarget.seat}?
+            </h2>
+            <p className="mt-2 text-sm text-[#4a5568]">
+              The customer will see that the order is cancelled. They paid {formatPrice(cancelTarget.amountPaise)} online.
+              {cancelTarget.vistaBookingId && ` It is in Vista as booking ${cancelTarget.vistaBookingId}: cancel it in Vista too.`}
+            </p>
+            <div className="mt-5 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => void updateStatus(cancelTarget, "cancelled", true)}
+                className="min-h-11 rounded-md bg-rose-600 px-4 text-sm font-bold text-white hover:bg-rose-700"
+              >
+                Cancel and refund {formatPrice(cancelTarget.amountPaise)}
+              </button>
+              <button
+                type="button"
+                onClick={() => void updateStatus(cancelTarget, "cancelled", false)}
+                className="min-h-11 rounded-md border border-rose-300 bg-white px-4 text-sm font-semibold text-rose-700 hover:bg-rose-50"
+              >
+                Cancel without refund
+              </button>
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="min-h-11 rounded-md border border-[#c9d2de] bg-white px-4 text-sm font-semibold text-[#4a5568] hover:bg-[#eef1f5]"
+              >
+                Keep the order
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {printOrder && (
         <KitchenOrderTicketModal
           order={printOrder}
+          printer={printer}
+          onOpenSetup={() => setShowPrinterSetup(true)}
           onClose={() => setPrintOrder(null)}
         />
       )}
+      {showPrinterSetup && <PrinterSetup printer={printer} onClose={() => setShowPrinterSetup(false)} />}
+      <KotPrintArea job={printer.job} />
     </main>
   );
 }
