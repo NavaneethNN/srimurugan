@@ -161,9 +161,9 @@ export default function NowShowing() {
               onTouchStart={handleTouchStart}
               onTouchEnd={handleTouchEnd}
             >
-              <div className="grid grid-cols-[96px_1fr] items-start gap-x-3.5 gap-y-3 p-3.5 sm:grid-cols-[130px_1fr] sm:gap-x-5 sm:p-5 md:grid-cols-[minmax(0,230px)_1fr] md:items-center md:gap-x-10 md:gap-y-0 md:p-8 lg:grid-cols-[minmax(0,260px)_1fr] lg:gap-x-12">
+              <div className="flex flex-col items-center gap-3 p-3.5 sm:p-5 md:grid md:grid-cols-[minmax(0,230px)_1fr] md:items-center md:gap-x-10 md:gap-y-0 md:p-8 lg:grid-cols-[minmax(0,260px)_1fr] lg:gap-x-12">
                 {/* Poster - identical on all screen sizes */}
-                <div className="w-full md:row-span-2 md:max-w-none">
+                <div className="w-[112px] sm:w-[140px] md:row-span-2 md:w-full">
                   <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-stone-900 shadow-[0_12px_28px_rgba(56,35,14,0.25)] ring-1 ring-black/10 sm:rounded-2xl">
                     {poster ? (
                       <Image
@@ -173,7 +173,7 @@ export default function NowShowing() {
                         alt={`${movie.title} poster`}
                         fill
                         priority
-                        sizes="(max-width: 640px) 96px, (max-width: 768px) 130px, 260px"
+                        sizes="(max-width: 640px) 112px, (max-width: 768px) 140px, 260px"
                         className="object-cover"
                       />
                     ) : (
@@ -192,8 +192,8 @@ export default function NowShowing() {
                 </div>
 
                 {/* Details */}
-                <div className="min-w-0 text-left md:self-end">
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <div className="min-w-0 text-center md:self-end md:text-left">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 md:justify-start">
                     {movie.certification && (
                       <span className="rounded border border-foreground/30 px-2 py-0.5 text-[0.68rem] font-bold text-foreground sm:px-2.5 sm:text-xs">
                         {movie.certification}
@@ -211,7 +211,7 @@ export default function NowShowing() {
                     )}
                   </div>
 
-                  <h3 className="mt-2 break-words font-[family-name:var(--font-cormorant)] text-2xl font-semibold leading-[1.1] tracking-tight text-foreground sm:mt-4 sm:text-4xl md:text-5xl">
+                  <h3 className="mt-2 break-words font-[family-name:var(--font-cormorant)] text-xl font-semibold leading-[1.1] tracking-tight text-foreground sm:mt-4 sm:text-4xl md:text-5xl">
                     {movie.title}
                   </h3>
 
@@ -226,7 +226,7 @@ export default function NowShowing() {
                 </div>
 
                 {/* Show times and actions: under the poster on phones, beside it from tablet up */}
-                <div className="col-span-2 text-left md:col-span-1 md:self-start">
+                <div className="w-full text-center md:self-start md:text-left">
                   <div className="mb-3 hidden h-px bg-gradient-to-r from-surface-border to-transparent md:mt-5 md:block" />
 
                   {movie.showtimes.length > 0 ? (
@@ -235,11 +235,11 @@ export default function NowShowing() {
                         Show times
                       </p>
                       {/* Times only: seats are chosen and booked on BookMyShow (Book Tickets). */}
-                      <ul aria-labelledby={`showtimes-${movie.id}`} className="mt-2 flex flex-wrap gap-2 sm:mt-3 sm:gap-2.5">
+                      <ul aria-labelledby={`showtimes-${movie.id}`} className="mt-2 flex flex-wrap justify-center gap-1.5 sm:mt-3 sm:gap-2.5 md:justify-start">
                         {movie.showtimes.map((showtime) => (
                           <li
                             key={showtime.id}
-                            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-surface-border bg-white px-3 text-[0.82rem] font-semibold tabular-nums text-foreground sm:min-h-11 sm:gap-2 sm:px-4 sm:text-sm"
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-surface-border bg-white px-2.5 text-xs font-semibold tabular-nums text-foreground sm:min-h-11 sm:gap-2 sm:px-4 sm:text-sm"
                           >
                             {to12h(showtime.time)}
                             {showtime.format && showtime.format !== "4K DOLBY ATMOS" && (
@@ -258,13 +258,13 @@ export default function NowShowing() {
                       href="https://in.bookmyshow.com/cinemas/COIM/murugan-cinemas-ac-4k-atmos-thudiyalur/buytickets/MCTC/"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded bg-gold px-3 text-[0.72rem] font-bold uppercase tracking-[0.08em] sm:min-h-12 sm:gap-2 sm:px-7 sm:text-sm sm:tracking-[0.12em] text-foreground shadow-[0_10px_30px_rgba(132,79,23,0.25)] transition hover:-translate-y-0.5 hover:bg-gold-dark"
+                      className="inline-flex min-h-11 items-center justify-center gap-1 whitespace-nowrap rounded bg-gold px-2 text-[0.66rem] font-bold uppercase tracking-[0.04em] sm:min-h-12 sm:gap-2 sm:px-7 sm:text-sm sm:tracking-[0.12em] text-foreground shadow-[0_10px_30px_rgba(132,79,23,0.25)] transition hover:-translate-y-0.5 hover:bg-gold-dark"
                     >
-                      Book Tickets <Icon name="arrowUpRight" className="h-4 w-4" />
+                      Book Tickets <Icon name="arrowUpRight" className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </Link>
                     <Link
                       href="/order-food"
-                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded border border-gold/50 px-3 text-[0.72rem] font-semibold uppercase tracking-[0.08em] sm:min-h-12 sm:px-6 sm:text-sm sm:tracking-[0.12em] text-gold transition hover:bg-gold hover:text-foreground"
+                      className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded border border-gold/50 px-2 text-[0.66rem] font-semibold uppercase tracking-[0.04em] sm:min-h-12 sm:px-6 sm:text-sm sm:tracking-[0.12em] text-gold transition hover:bg-gold hover:text-foreground"
                     >
                       Order Snacks
                     </Link>
@@ -277,14 +277,14 @@ export default function NowShowing() {
             {movies.length > 1 && (
               <div className="mt-4 sm:mt-8">
                 <div className="mb-2 flex items-center justify-between gap-4 sm:mb-3">
-                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-gold">
+                  <p className="whitespace-nowrap text-[0.64rem] font-semibold uppercase tracking-[0.16em] text-gold sm:text-[0.68rem] sm:tracking-[0.2em]">
                     All Films · {movies.length}
                   </p>
                   <div className="flex items-center gap-1 rounded-full border border-surface-border bg-card px-2 py-1">
                     <button type="button" onClick={prevMovie} aria-label="Previous movie" className="flex h-8 w-8 items-center justify-center rounded-full text-muted transition hover:bg-gold/10 hover:text-gold">
                       <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
                     </button>
-                    <span className="px-1 text-xs font-bold tabular-nums text-foreground">
+                    <span className="whitespace-nowrap px-1 text-xs font-bold tabular-nums text-foreground">
                       {String(current + 1).padStart(2, "0")} / {String(movies.length).padStart(2, "0")}
                     </span>
                     <button type="button" onClick={() => setIsPaused((prev) => !prev)} aria-label={isPaused ? "Resume auto slideshow" : "Pause auto slideshow"} className="flex h-8 w-8 items-center justify-center rounded-full text-muted transition hover:bg-gold/10 hover:text-gold">
